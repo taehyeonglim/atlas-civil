@@ -475,6 +475,53 @@ export function createCityHighlightGeometry(
 }
 
 /**
+ * Builds an outer perimeter ribbon around any union of cities (e.g. Player Empire or Frontier).
+ */
+export function createCitySetPerimeterGeometry(
+  cityIds: Set<string>,
+  landTiles: HexTile[],
+  tileMap: Map<string, HexTile>,
+  computeHeight: (tile: HexTile) => number,
+  yOffset = 0.036,
+  rIn = 0.77,
+  rOut = 0.99
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+
+  for (const tile of landTiles) {
+    if (!tile.c || !cityIds.has(tile.c)) continue;
+    const y = computeHeight(tile) + yOffset;
+
+    for (let i = 0; i < 6; i++) {
+      const [dq, dr] = HEX_EDGE_NEIGHBORS[i];
+      const nb = tileMap.get(`${tile.q + dq},${tile.r + dr}`);
+      if (nb && nb.c && cityIds.has(nb.c)) continue;
+
+      const next = (i + 1) % 6;
+      const [ox0, oz0] = hexCorner(rOut, i);
+      const [ox1, oz1] = hexCorner(rOut, next);
+      const [ix0, iz0] = hexCorner(rIn, i);
+      const [ix1, iz1] = hexCorner(rIn, next);
+
+      positions.push(
+        tile.x + ix0, y, tile.z + iz0,
+        tile.x + ox1, y, tile.z + oz1,
+        tile.x + ox0, y, tile.z + oz0,
+
+        tile.x + ix0, y, tile.z + iz0,
+        tile.x + ix1, y, tile.z + iz1,
+        tile.x + ox1, y, tile.z + oz1
+      );
+    }
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.computeVertexNormals();
+  return geom;
+}
+
+/**
  * Glowing hex selection/hover ring geometry (flat band around pointy-top hex).
  */
 export function createHexRingGeometry(

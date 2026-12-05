@@ -1,7 +1,10 @@
 import './style.css';
+import { getCityTrait } from './data/cityTraits';
+import { ConquestOutcome, GameEngine } from './game/gameState';
 import { HexMapScene } from './scene/HexMapScene';
 import { HexMapPayload } from './types';
-import { CivHud } from './ui/hud';
+import { GameModals } from './ui/gameModals';
+import { AppMode, CivHud } from './ui/hud';
 
 async function bootstrap(): Promise<void> {
   const canvas = document.getElementById('map-canvas') as HTMLCanvasElement;
@@ -12,9 +15,87 @@ async function bootstrap(): Promise<void> {
   labelLayer.id = 'label-layer';
   document.getElementById('app')?.appendChild(labelLayer);
 
+  let appMode: AppMode = 'game';
   let scene!: HexMapScene;
+  let engine!: GameEngine;
+  let modals!: GameModals;
+  let hud!: CivHud;
 
-  const hud = new CivHud(hudRoot, {
+  const syncAll = () => {
+    if (!engine) return;
+    const state = engine.getState();
+    hud.updateGameBar(state, engine.getTurnYields(), engine.getPokedex());
+    hud.refreshInspector();
+
+    scene.syncGameVisuals({
+      appMode,
+      visibilityMap: engine.getCityVisibilityMap(),
+      capitalId: state?.capitalId ?? null,
+      empireColor: engine.getEmpireColor(),
+      unlockedTechs: state?.unlockedTechs ?? [],
+    });
+  };
+
+  const handleCityAction = (cityId: string) => {
+    if (appMode === 'atlas' || !engine.getState()) {
+      scene.flyToCity(cityId);
+      return;
+    }
+    const vis = engine.getCityVisibilityMap().get(cityId);
+    const city = engine.cityMap.get(cityId);
+    if (!city) return;
+
+    if (vis === 'frontier' || vis === 'locked_sea') {
+      modals.openConquestModal(city);
+    } else if (vis === 'owned') {
+      scene.flyToCity(cityId);
+    }
+  };
+
+  const handleConquestComplete = (outcome: ConquestOutcome) => {
+    syncAll();
+    const tr = getCityTrait(outcome.city.id);
+    modals.showToast(
+      `${tr.emoji} ${outcome.city.name} 영토 편입!`,
+      `${tr.nickname}${outcome.bonusGold > 0 ? ` · 보너스 +${outcome.bonusGold}🪙 +${outcome.bonusStars}⭐` : ''}`,
+      'success'
+    );
+
+    if (outcome.newlyMasteredProvince) {
+      modals.showToast(
+        `🏅 ${outcome.newlyMasteredProvince} 마스터 달성!`,
+        `도 전체 통일 보너스 +35🌟 +35🪙 +5⭐ 및 영구 수입 증가!`,
+        'gold'
+      );
+    }
+
+    if (outcome.isNationalVictory) {
+      modals.showToast(
+        `👑 대한민국 167개 시·군 천하통일!`,
+        `축하합니다! 대한민국 모든 도시를 정복한 최고의 지리 마스터가 되었어요!`,
+        'gold'
+      );
+    }
+  };
+
+  hud = new CivHud(hudRoot, {
+    onAppModeChange: (mode) => {
+      appMode = mode;
+      syncAll();
+    },
+    onNextTurn: () => {
+      const y = engine.nextTurn();
+      syncAll();
+      modals.showToast(
+        `▶️ 턴 ${engine.getState()?.turn ?? 1} 시작!`,
+        `내 도시들에서 개척력 +${y.epPerTurn}🌟, 황금 +${y.goldPerTurn}🪙을 수확했어요.`,
+        'info'
+      );
+    },
+    onOpenTech: () => modals.openTechModal(),
+    onOpenPokedex: () => modals.openPokedexModal(),
+    onOpenStartMenu: () => modals.openStartModal(true),
+    onRequestConquerCity: (cityId) => handleCityAction(cityId),
     onViewModeChange: (mode) => scene.setViewMode(mode),
     onToggleEmpireLens: (enabled) => scene.setEmpireLens(enabled),
     onToggleBorders: (visible) => scene.setBordersVisible(visible),
@@ -25,11 +106,23 @@ async function bootstrap(): Promise<void> {
     onSelectCityFromSearch: (cityId) => scene.flyToCity(cityId),
     resolveCity: (cityId) => scene.getCity(cityId),
     resolveCityTerrainSummary: (cityId) => scene.getCityTerrainSummary(cityId),
+    resolveCityVisibility: (cityId) =>
+      cityId && engine ? engine.getCityVisibilityMap().get(cityId) ?? 'fogged' : 'owned',
   });
 
   scene = new HexMapScene(canvas, labelLayer, {
     onHoverTile: (tile) => hud.setHoveredTile(tile),
-    onSelectTile: (tile) => hud.setSelectedTile(tile),
+    onSelectTile: (tile) => {
+      hud.setSelectedTile(tile);
+      if (appMode === 'game' && tile?.c && engine?.getState()) {
+        const vis = engine.getCityVisibilityMap().get(tile.c);
+        if (vis === 'frontier' || vis === 'locked_sea') {
+          const city = engine.cityMap.get(tile.c);
+          if (city) modals.openConquestModal(city);
+        }
+      }
+    },
+    onCityBannerClick: (cityId) => handleCityAction(cityId),
   });
 
   try {
@@ -40,6 +133,22 @@ async function bootstrap(): Promise<void> {
     const payload = (await res.json()) as HexMapPayload;
     scene.loadMap(payload);
     hud.setData(payload.meta, payload.cities);
+
+    engine = new GameEngine(payload);
+    modals = new GameModals(engine, {
+      onStartOrResume: (capitalId) => {
+        appMode = 'game';
+        hud.setAppMode('game');
+        syncAll();
+        scene.flyToCity(capitalId, 34);
+      },
+      onGameStateChanged: () => syncAll(),
+      onConquestComplete: (outcome) => handleConquestComplete(outcome),
+      onFlyToCity: (cityId) => scene.flyToCity(cityId, 32),
+    });
+
+    syncAll();
+    modals.openStartModal(Boolean(engine.getState()));
   } catch (err) {
     console.error(err);
     const sub = loadingOverlay.querySelector('.loading-subtitle');

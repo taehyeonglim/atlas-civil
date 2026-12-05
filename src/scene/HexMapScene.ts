@@ -1,10 +1,14 @@
 import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
+import { getCityTrait } from '../data/cityTraits';
+import { CityVisibility } from '../game/gameState';
+import { EmpireColorPreset, SEA_ROUTES, TechId } from '../game/seaRoutes';
 import {
   createBeveledHexGeometry,
   createCityBorderRibbonGeometry,
   createCityCenterGeometry,
   createCityHighlightGeometry,
+  createCitySetPerimeterGeometry,
   createForestGeometry,
   createHexGridOverlay,
   createHexRingGeometry,
@@ -23,6 +27,15 @@ import {
 export interface SceneCallbacks {
   onHoverTile: (tile: HexTile | null) => void;
   onSelectTile: (tile: HexTile | null) => void;
+  onCityBannerClick: (cityId: string) => void;
+}
+
+export interface GameVisualState {
+  appMode: 'game' | 'atlas';
+  visibilityMap: Map<string, CityVisibility>;
+  capitalId: string | null;
+  empireColor: EmpireColorPreset;
+  unlockedTechs: TechId[];
 }
 
 interface CityBanner {
@@ -84,10 +97,15 @@ export class HexMapScene {
   private cityCenterMesh: THREE.InstancedMesh | null = null;
   private cityBorderMesh: THREE.Mesh | null = null;
   private activeCityMesh: THREE.Mesh | null = null;
+  private playerEmpireMesh: THREE.Mesh | null = null;
+  private frontierBorderMesh: THREE.Mesh | null = null;
+  private seaRouteGroup = new THREE.Group();
   private gridLines: THREE.LineSegments | null = null;
 
   private terrainColors: Float32Array | null = null;
   private empireColors: Float32Array | null = null;
+  private empireLensEnabled = false;
+  private gameVisual: GameVisualState | null = null;
 
   private landTiles: HexTile[] = [];
   private waterTiles: HexTile[] = [];
@@ -140,7 +158,7 @@ export class HexMapScene {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#0c1e2c');
-    this.scene.fog = new THREE.FogExp2('#0c1e2c', 0.003);
+    this.scene.fog = new THREE.FogExp2('#0c1e2c', 0.0028);
 
     this.camera = new THREE.PerspectiveCamera(
       42,
@@ -163,8 +181,8 @@ export class HexMapScene {
 
     this.setupLighting();
     this.setupOceanBackdrop();
+    this.scene.add(this.seaRouteGroup);
 
-    // Hover & selection golden rings
     const ringGeom = createHexRingGeometry(0.84, 1.03);
     this.hoverRing = new THREE.Mesh(
       ringGeom,
@@ -280,7 +298,7 @@ export class HexMapScene {
     const colorAlt = new THREE.Color();
     const cityCol = new THREE.Color();
 
-    // 1. Land hex prisms + dual color buffers (Natural Terrain & Empire Lens)
+    // 1. Land hex prisms + dual color buffers
     const landMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.82,
@@ -460,7 +478,7 @@ export class HexMapScene {
       this.scene.add(this.cityCenterMesh);
     }
 
-    // 7. Civilization-style City Boundary Ribbons (1 draw call)
+    // 7. Civilization-style City Boundary Ribbons
     const borderGeom = createCityBorderRibbonGeometry(
       this.landTiles,
       this.tileMap,
@@ -470,14 +488,41 @@ export class HexMapScene {
     const borderMat = new THREE.MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.82,
       side: THREE.DoubleSide,
     });
     this.cityBorderMesh = new THREE.Mesh(borderGeom, borderMat);
     this.cityBorderMesh.renderOrder = 3;
     this.scene.add(this.cityBorderMesh);
 
-    // 8. Dynamic Active City Perimeter Highlight Mesh
+    // 8. Game Mode: Player Empire Outer Border & Frontier City Border
+    this.playerEmpireMesh = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      new THREE.MeshBasicMaterial({
+        color: 0xffe082,
+        transparent: true,
+        opacity: 0.96,
+        side: THREE.DoubleSide,
+      })
+    );
+    this.playerEmpireMesh.visible = false;
+    this.playerEmpireMesh.renderOrder = 6;
+    this.scene.add(this.playerEmpireMesh);
+
+    this.frontierBorderMesh = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      new THREE.MeshBasicMaterial({
+        color: 0x5ce1e6,
+        transparent: true,
+        opacity: 0.82,
+        side: THREE.DoubleSide,
+      })
+    );
+    this.frontierBorderMesh.visible = false;
+    this.frontierBorderMesh.renderOrder = 5;
+    this.scene.add(this.frontierBorderMesh);
+
+    // 9. Dynamic Active City Perimeter Highlight Mesh
     this.activeCityMesh = new THREE.Mesh(
       new THREE.BufferGeometry(),
       new THREE.MeshBasicMaterial({
@@ -492,17 +537,17 @@ export class HexMapScene {
     this.activeCityMesh.renderOrder = 9;
     this.scene.add(this.activeCityMesh);
 
-    // 9. Toggleable Civ Hex Grid Overlay
+    // 10. Toggleable Civ Hex Grid Overlay
     const gridGeom = createHexGridOverlay(gridTargets);
     const gridMat = new THREE.LineBasicMaterial({
       color: 0xe6d4a3,
       transparent: true,
-      opacity: 0.2,
+      opacity: 0.18,
     });
     this.gridLines = new THREE.LineSegments(gridGeom, gridMat);
     this.scene.add(this.gridLines);
 
-    // 10. City Nameplate Banners + Natural Peak/Island Pins
+    // 11. City Nameplate Banners + Natural Pins
     this.buildLabels(payload);
   }
 
@@ -521,7 +566,7 @@ export class HexMapScene {
       btn.innerHTML = `<span class="city-dot" style="background:${city.borderColor}"></span><span class="city-name">${city.shortName}</span>`;
       btn.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        this.flyToCity(city.id);
+        this.callbacks.onCityBannerClick(city.id);
       });
       this.labelLayer.appendChild(btn);
 
@@ -531,7 +576,7 @@ export class HexMapScene {
         centerTile,
         worldPos: new THREE.Vector3(centerTile.x, h, centerTile.z),
         el: btn,
-        approxW: city.shortName.length * 11 + 28,
+        approxW: city.shortName.length * 11 + 36,
       });
     }
 
@@ -551,6 +596,191 @@ export class HexMapScene {
         approxW: tile.l.length * 10 + 18,
       });
     }
+  }
+
+  /**
+   * Synchronizes 3D Fog of War, player empire borders, frontier highlights,
+   * sea route arcs, and game-mode city banners.
+   */
+  public syncGameVisuals(visual: GameVisualState): void {
+    this.gameVisual = visual;
+    this.refreshLandColors();
+
+    const isGame = visual.appMode === 'game';
+
+    // Update banner appearance for game vs atlas mode
+    for (const b of this.cityBanners) {
+      const vis = visual.visibilityMap.get(b.city.id) || 'fogged';
+      b.el.classList.remove(
+        'city-banner--owned',
+        'city-banner--capital',
+        'city-banner--frontier',
+        'city-banner--locked'
+      );
+
+      if (!isGame) {
+        b.el.innerHTML = `<span class="city-dot" style="background:${b.city.borderColor}"></span><span class="city-name">${b.city.shortName}</span>`;
+        continue;
+      }
+
+      if (vis === 'owned') {
+        const trait = getCityTrait(b.city.id);
+        const isCap = b.city.id === visual.capitalId;
+        b.el.classList.add('city-banner--owned');
+        if (isCap) b.el.classList.add('city-banner--capital');
+        b.el.innerHTML = `<span class="city-emoji">${isCap ? '⭐' : trait.emoji}</span><span class="city-name">${b.city.shortName}</span>`;
+      } else if (vis === 'frontier') {
+        b.el.classList.add('city-banner--frontier');
+        b.el.innerHTML = `<span class="city-emoji">🧭</span><span class="city-name">${b.city.shortName}</span>`;
+      } else if (vis === 'locked_sea') {
+        b.el.classList.add('city-banner--locked');
+        b.el.innerHTML = `<span class="city-emoji">⛵</span><span class="city-name">${b.city.shortName}</span>`;
+      }
+    }
+
+    if (!isGame) {
+      if (this.playerEmpireMesh) this.playerEmpireMesh.visible = false;
+      if (this.frontierBorderMesh) this.frontierBorderMesh.visible = false;
+      this.seaRouteGroup.visible = false;
+      return;
+    }
+
+    const ownedSet = new Set<string>();
+    const frontierSet = new Set<string>();
+    for (const [id, vis] of visual.visibilityMap.entries()) {
+      if (vis === 'owned') ownedSet.add(id);
+      else if (vis === 'frontier') frontierSet.add(id);
+    }
+
+    if (this.playerEmpireMesh) {
+      const geom = createCitySetPerimeterGeometry(
+        ownedSet,
+        this.landTiles,
+        this.tileMap,
+        computeTileHeight,
+        0.042,
+        0.74,
+        0.99
+      );
+      this.playerEmpireMesh.geometry.dispose();
+      this.playerEmpireMesh.geometry = geom;
+      (this.playerEmpireMesh.material as THREE.MeshBasicMaterial).color.set(
+        visual.empireColor.border
+      );
+      this.playerEmpireMesh.visible = ownedSet.size > 0;
+    }
+
+    if (this.frontierBorderMesh) {
+      const geom = createCitySetPerimeterGeometry(
+        frontierSet,
+        this.landTiles,
+        this.tileMap,
+        computeTileHeight,
+        0.032,
+        0.84,
+        0.975
+      );
+      this.frontierBorderMesh.geometry.dispose();
+      this.frontierBorderMesh.geometry = geom;
+      this.frontierBorderMesh.visible = frontierSet.size > 0;
+    }
+
+    this.rebuildSeaRoutes(ownedSet, visual.unlockedTechs);
+  }
+
+  private rebuildSeaRoutes(ownedSet: Set<string>, unlockedTechs: TechId[]): void {
+    while (this.seaRouteGroup.children.length > 0) {
+      const child = this.seaRouteGroup.children[0] as THREE.Line;
+      child.geometry.dispose();
+      (child.material as THREE.Material).dispose();
+      this.seaRouteGroup.remove(child);
+    }
+
+    this.seaRouteGroup.visible = true;
+    for (const route of SEA_ROUTES) {
+      const fromOwned = ownedSet.has(route.from);
+      const toOwned = ownedSet.has(route.to);
+      if (!fromOwned && !toOwned) continue;
+
+      const cA = this.cityMap.get(route.from);
+      const cB = this.cityMap.get(route.to);
+      if (!cA || !cB) continue;
+      const tA = this.tileMap.get(`${cA.centerQ},${cA.centerR}`);
+      const tB = this.tileMap.get(`${cB.centerQ},${cB.centerR}`);
+      if (!tA || !tB) continue;
+
+      const unlocked = unlockedTechs.includes(route.requiredTech);
+      const p0 = new THREE.Vector3(tA.x, computeTileHeight(tA) + 0.35, tA.z);
+      const p2 = new THREE.Vector3(tB.x, computeTileHeight(tB) + 0.35, tB.z);
+      const mid = p0.clone().add(p2).multiplyScalar(0.5);
+      mid.y += Math.min(5.5, p0.distanceTo(p2) * 0.14);
+
+      const curve = new THREE.QuadraticBezierCurve3(p0, mid, p2);
+      const pts = curve.getPoints(28);
+      const geom = new THREE.BufferGeometry().setFromPoints(pts);
+      const mat = new THREE.LineDashedMaterial({
+        color: unlocked ? 0x62f0ff : 0x7e94a8,
+        dashSize: 0.7,
+        gapSize: 0.45,
+        transparent: true,
+        opacity: unlocked ? 0.92 : 0.42,
+      });
+      const line = new THREE.Line(geom, mat);
+      line.computeLineDistances();
+      this.seaRouteGroup.add(line);
+    }
+  }
+
+  private refreshLandColors(): void {
+    if (!this.landMesh || !this.landMesh.instanceColor || !this.terrainColors || !this.empireColors) {
+      return;
+    }
+
+    const out = this.landMesh.instanceColor.array as Float32Array;
+    const isGame = this.gameVisual?.appMode === 'game';
+
+    if (!isGame || !this.gameVisual) {
+      out.set(this.empireLensEnabled ? this.empireColors : this.terrainColors);
+      this.landMesh.instanceColor.needsUpdate = true;
+      return;
+    }
+
+    const fogColor = new THREE.Color('#283847');
+    const lockedColor = new THREE.Color('#3c5569');
+    const playerTint = new THREE.Color(this.gameVisual.empireColor.fill);
+    const tmp = new THREE.Color();
+
+    for (let i = 0; i < this.landTiles.length; i++) {
+      const tile = this.landTiles[i];
+      const vis = tile.c ? this.gameVisual.visibilityMap.get(tile.c) || 'fogged' : 'fogged';
+
+      tmp.setRGB(
+        this.terrainColors[i * 3],
+        this.terrainColors[i * 3 + 1],
+        this.terrainColors[i * 3 + 2]
+      );
+
+      if (vis === 'owned') {
+        if (this.empireLensEnabled) {
+          tmp.lerp(playerTint, 0.58);
+        } else {
+          tmp.lerp(playerTint, 0.24);
+        }
+      } else if (vis === 'frontier') {
+        // Bright natural terrain for conquerable frontier
+      } else if (vis === 'locked_sea') {
+        tmp.lerp(lockedColor, 0.45);
+      } else {
+        // Fog of War
+        tmp.lerp(fogColor, 0.82);
+      }
+
+      out[i * 3] = tmp.r;
+      out[i * 3 + 1] = tmp.g;
+      out[i * 3 + 2] = tmp.b;
+    }
+
+    this.landMesh.instanceColor.needsUpdate = true;
   }
 
   public getCity(cityId: string | undefined): CityMeta | null {
@@ -582,6 +812,14 @@ export class HexMapScene {
       return;
     }
 
+    if (this.gameVisual?.appMode === 'game') {
+      const vis = this.gameVisual.visibilityMap.get(cityId);
+      if (vis === 'fogged') {
+        this.activeCityMesh.visible = false;
+        return;
+      }
+    }
+
     const cityTiles = this.tilesByCity.get(cityId);
     if (!cityTiles || cityTiles.length === 0) {
       this.activeCityMesh.visible = false;
@@ -595,11 +833,8 @@ export class HexMapScene {
   }
 
   public setEmpireLens(enabled: boolean): void {
-    if (!this.landMesh || !this.landMesh.instanceColor) return;
-    const src = enabled ? this.empireColors : this.terrainColors;
-    if (!src) return;
-    (this.landMesh.instanceColor.array as Float32Array).set(src);
-    this.landMesh.instanceColor.needsUpdate = true;
+    this.empireLensEnabled = enabled;
+    this.refreshLandColors();
   }
 
   public setBordersVisible(visible: boolean): void {
@@ -636,7 +871,7 @@ export class HexMapScene {
     }
   }
 
-  public flyToCity(cityId: string): void {
+  public flyToCity(cityId: string, zoomDist = 30): void {
     const city = this.cityMap.get(cityId);
     if (!city) return;
     const centerTile = this.tileMap.get(`${city.centerQ},${city.centerR}`);
@@ -648,7 +883,7 @@ export class HexMapScene {
     this.callbacks.onSelectTile(centerTile);
 
     this.cameraLerpTarget = {
-      pos: new THREE.Vector3(centerTile.x + 2, 28, centerTile.z + 24),
+      pos: new THREE.Vector3(centerTile.x + 2, zoomDist, centerTile.z + zoomDist * 0.85),
       target: new THREE.Vector3(centerTile.x, 0, centerTile.z),
       progress: 0,
     };
@@ -759,8 +994,8 @@ export class HexMapScene {
     const camDist = this.camera.position.distanceTo(this.controls.target);
     const maxTier = camDist > 76 ? 1 : camDist > 42 ? 2 : 3;
     const activeCityId = this.hoveredTile?.c ?? this.selectedTile?.c ?? null;
+    const isGame = this.gameVisual?.appMode === 'game';
 
-    // 2D AABB occupancy list for collision-free banner placement
     const placed: Array<[number, number, number, number]> = [];
     const collides = (x0: number, y0: number, x1: number, y1: number): boolean => {
       for (const b of placed) {
@@ -769,11 +1004,17 @@ export class HexMapScene {
       return false;
     };
 
-    // Place active city banner first so hovered/selected city is never culled
     const orderedBanners = [...this.cityBanners].sort((a, b) => {
       const aAct = a.city.id === activeCityId ? 0 : 1;
       const bAct = b.city.id === activeCityId ? 0 : 1;
       if (aAct !== bAct) return aAct - bAct;
+      if (isGame && this.gameVisual) {
+        const aVis = this.gameVisual.visibilityMap.get(a.city.id);
+        const bVis = this.gameVisual.visibilityMap.get(b.city.id);
+        const rank = (v?: CityVisibility) =>
+          v === 'frontier' ? 0 : v === 'owned' ? 1 : v === 'locked_sea' ? 2 : 3;
+        if (rank(aVis) !== rank(bVis)) return rank(aVis) - rank(bVis);
+      }
       if (a.city.tier !== b.city.tier) return a.city.tier - b.city.tier;
       return b.city.tileCount - a.city.tileCount;
     });
@@ -782,7 +1023,13 @@ export class HexMapScene {
       const isActive = banner.city.id === activeCityId;
       banner.el.classList.toggle('city-banner--active', isActive);
 
-      if (!isActive && banner.city.tier > maxTier) {
+      if (isGame && this.gameVisual) {
+        const vis = this.gameVisual.visibilityMap.get(banner.city.id) || 'fogged';
+        if (vis === 'fogged') {
+          banner.el.style.display = 'none';
+          continue;
+        }
+      } else if (!isActive && banner.city.tier > maxTier) {
         banner.el.style.display = 'none';
         continue;
       }
@@ -808,8 +1055,14 @@ export class HexMapScene {
       banner.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
     }
 
-    // Place natural landmarks & islands (독도, 한라산, 지리산, 설악산 등) if not colliding
     for (const pin of this.landmarkPins) {
+      if (isGame && this.gameVisual && pin.tile.c) {
+        const vis = this.gameVisual.visibilityMap.get(pin.tile.c);
+        if (vis === 'fogged') {
+          pin.el.style.display = 'none';
+          continue;
+        }
+      }
       proj.copy(pin.worldPos).project(this.camera);
       if (proj.z > 1 || proj.x < -1.05 || proj.x > 1.05 || proj.y < -1.05 || proj.y > 1.05) {
         pin.el.style.display = 'none';
@@ -848,6 +1101,12 @@ export class HexMapScene {
 
     if (this.waterMesh) {
       this.waterMesh.position.y = Math.sin(elapsed * 1.4) * 0.015;
+    }
+
+    // Gentle pulse on frontier cities so conquerable borders catch the eye
+    if (this.frontierBorderMesh && this.frontierBorderMesh.visible) {
+      (this.frontierBorderMesh.material as THREE.MeshBasicMaterial).opacity =
+        0.62 + 0.26 * Math.sin(elapsed * 2.8);
     }
 
     this.controls.update();
