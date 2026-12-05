@@ -16,10 +16,15 @@ async function bootstrap(): Promise<void> {
 
   const hud = new CivHud(hudRoot, {
     onViewModeChange: (mode) => scene.setViewMode(mode),
+    onToggleEmpireLens: (enabled) => scene.setEmpireLens(enabled),
+    onToggleBorders: (visible) => scene.setBordersVisible(visible),
     onToggleGrid: (visible) => scene.setGridVisible(visible),
     onToggleFoliage: (visible) => scene.setFoliageVisible(visible),
     onToggleLabels: (visible) => scene.setLabelsVisible(visible),
     onResetCamera: () => scene.resetCamera(),
+    onSelectCityFromSearch: (cityId) => scene.flyToCity(cityId),
+    resolveCity: (cityId) => scene.getCity(cityId),
+    resolveCityTerrainSummary: (cityId) => scene.getCityTerrainSummary(cityId),
   });
 
   scene = new HexMapScene(canvas, labelLayer, {
@@ -33,8 +38,8 @@ async function bootstrap(): Promise<void> {
       throw new Error(`Failed to load map data: HTTP ${res.status}`);
     }
     const payload = (await res.json()) as HexMapPayload;
-    scene.loadTiles(payload.tiles);
-    hud.setMeta(payload.meta);
+    scene.loadMap(payload);
+    hud.setData(payload.meta, payload.cities);
   } catch (err) {
     console.error(err);
     const sub = loadingOverlay.querySelector('.loading-subtitle');

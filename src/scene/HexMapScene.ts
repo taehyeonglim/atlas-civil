@@ -2,23 +2,42 @@ import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 import {
   createBeveledHexGeometry,
+  createCityBorderRibbonGeometry,
+  createCityCenterGeometry,
+  createCityHighlightGeometry,
   createForestGeometry,
   createHexGridOverlay,
   createHexRingGeometry,
   createHillGeometry,
   createMountainGeometry,
 } from '../hex/hexGeometry';
-import { HexTile, TERRAIN_CATALOG, ViewMode } from '../types';
+import {
+  CityMeta,
+  HexMapPayload,
+  HexTile,
+  TERRAIN_CATALOG,
+  TerrainType,
+  ViewMode,
+} from '../types';
 
 export interface SceneCallbacks {
   onHoverTile: (tile: HexTile | null) => void;
   onSelectTile: (tile: HexTile | null) => void;
 }
 
+interface CityBanner {
+  city: CityMeta;
+  centerTile: HexTile;
+  worldPos: THREE.Vector3;
+  el: HTMLButtonElement;
+  approxW: number;
+}
+
 interface LandmarkPin {
   tile: HexTile;
   worldPos: THREE.Vector3;
   el: HTMLDivElement;
+  approxW: number;
 }
 
 function tileHash(q: number, r: number): number {
@@ -62,15 +81,28 @@ export class HexMapScene {
   private mountainMesh: THREE.InstancedMesh | null = null;
   private hillMesh: THREE.InstancedMesh | null = null;
   private forestMesh: THREE.InstancedMesh | null = null;
+  private cityCenterMesh: THREE.InstancedMesh | null = null;
+  private cityBorderMesh: THREE.Mesh | null = null;
+  private activeCityMesh: THREE.Mesh | null = null;
   private gridLines: THREE.LineSegments | null = null;
+
+  private terrainColors: Float32Array | null = null;
+  private empireColors: Float32Array | null = null;
 
   private landTiles: HexTile[] = [];
   private waterTiles: HexTile[] = [];
+  private tileMap = new Map<string, HexTile>();
+  private cityMap = new Map<string, CityMeta>();
+  private tilesByCity = new Map<string, HexTile[]>();
+
+  private cityBanners: CityBanner[] = [];
   private landmarkPins: LandmarkPin[] = [];
 
   private hoverRing: THREE.Mesh;
   private selectedRing: THREE.Mesh;
   private hoveredTile: HexTile | null = null;
+  private selectedTile: HexTile | null = null;
+  private highlightedCityId: string | null = null;
 
   private showLabels = true;
   private clock = new THREE.Clock();
@@ -108,7 +140,7 @@ export class HexMapScene {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#0c1e2c');
-    this.scene.fog = new THREE.FogExp2('#0c1e2c', 0.0032);
+    this.scene.fog = new THREE.FogExp2('#0c1e2c', 0.003);
 
     this.camera = new THREE.PerspectiveCamera(
       42,
@@ -204,15 +236,26 @@ export class HexMapScene {
     this.scene.add(plane);
   }
 
-  public loadTiles(tiles: HexTile[]): void {
+  public loadMap(payload: HexMapPayload): void {
     this.landTiles = [];
     this.waterTiles = [];
+    this.tileMap.clear();
+    this.cityMap.clear();
+    this.tilesByCity.clear();
+
+    for (const city of payload.cities) {
+      this.cityMap.set(city.id, city);
+      this.tilesByCity.set(city.id, []);
+    }
+
     const mountainTiles: HexTile[] = [];
     const hillTiles: HexTile[] = [];
     const forestTiles: HexTile[] = [];
+    const centerTiles: HexTile[] = [];
     const gridTargets: Array<{ x: number; z: number; topY: number }> = [];
 
-    for (const tile of tiles) {
+    for (const tile of payload.tiles) {
+      this.tileMap.set(`${tile.q},${tile.r}`, tile);
       const topY = computeTileHeight(tile);
       gridTargets.push({ x: tile.x, z: tile.z, topY });
 
@@ -220,9 +263,14 @@ export class HexMapScene {
         this.waterTiles.push(tile);
       } else {
         this.landTiles.push(tile);
-        if (tile.t === 'MOUNTAIN') mountainTiles.push(tile);
-        if (tile.t === 'HILLS') hillTiles.push(tile);
-        if (tile.f === 1) forestTiles.push(tile);
+        if (tile.c) this.tilesByCity.get(tile.c)?.push(tile);
+        if (tile.cc === 1) {
+          centerTiles.push(tile);
+        } else {
+          if (tile.t === 'MOUNTAIN') mountainTiles.push(tile);
+          if (tile.t === 'HILLS') hillTiles.push(tile);
+          if (tile.f === 1) forestTiles.push(tile);
+        }
       }
     }
 
@@ -230,8 +278,9 @@ export class HexMapScene {
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
     const colorAlt = new THREE.Color();
+    const cityCol = new THREE.Color();
 
-    // 1. Land hex prisms
+    // 1. Land hex prisms + dual color buffers (Natural Terrain & Empire Lens)
     const landMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.82,
@@ -241,6 +290,9 @@ export class HexMapScene {
     this.landMesh = new THREE.InstancedMesh(hexGeom, landMat, this.landTiles.length);
     this.landMesh.castShadow = true;
     this.landMesh.receiveShadow = true;
+
+    this.terrainColors = new Float32Array(this.landTiles.length * 3);
+    this.empireColors = new Float32Array(this.landTiles.length * 3);
 
     this.landTiles.forEach((tile, i) => {
       const h = computeTileHeight(tile);
@@ -253,9 +305,22 @@ export class HexMapScene {
       const meta = TERRAIN_CATALOG[tile.t];
       color.set(meta.color);
       colorAlt.set(meta.colorAlt);
-      const t = tileHash(tile.q, tile.r);
-      color.lerp(colorAlt, t);
+      color.lerp(colorAlt, tileHash(tile.q, tile.r));
       this.landMesh!.setColorAt(i, color);
+
+      this.terrainColors![i * 3] = color.r;
+      this.terrainColors![i * 3 + 1] = color.g;
+      this.terrainColors![i * 3 + 2] = color.b;
+
+      const city = tile.c ? this.cityMap.get(tile.c) : undefined;
+      if (city) {
+        cityCol.set(city.color).lerp(color, 0.34);
+      } else {
+        cityCol.copy(color);
+      }
+      this.empireColors![i * 3] = cityCol.r;
+      this.empireColors![i * 3 + 1] = cityCol.g;
+      this.empireColors![i * 3 + 2] = cityCol.b;
     });
     this.landMesh.instanceMatrix.needsUpdate = true;
     if (this.landMesh.instanceColor) this.landMesh.instanceColor.needsUpdate = true;
@@ -282,8 +347,7 @@ export class HexMapScene {
       const meta = TERRAIN_CATALOG[tile.t];
       color.set(meta.color);
       colorAlt.set(meta.colorAlt);
-      const t = tileHash(tile.q + 11, tile.r - 7);
-      color.lerp(colorAlt, t);
+      color.lerp(colorAlt, tileHash(tile.q + 11, tile.r - 7));
       this.waterMesh!.setColorAt(i, color);
     });
     this.waterMesh.instanceMatrix.needsUpdate = true;
@@ -369,25 +433,109 @@ export class HexMapScene {
       this.scene.add(this.forestMesh);
     }
 
-    // 6. Toggleable Civ Hex Grid Overlay
+    // 6. 3D Low-Poly City Center Miniatures
+    if (centerTiles.length > 0) {
+      const cGeom = createCityCenterGeometry();
+      const cMat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.72,
+        metalness: 0.08,
+        flatShading: true,
+      });
+      this.cityCenterMesh = new THREE.InstancedMesh(cGeom, cMat, centerTiles.length);
+      this.cityCenterMesh.castShadow = true;
+      this.cityCenterMesh.receiveShadow = true;
+
+      centerTiles.forEach((tile, i) => {
+        const city = tile.c ? this.cityMap.get(tile.c) : undefined;
+        const sc = city?.tier === 1 ? 1.24 : city?.tier === 2 ? 1.02 : 0.84;
+        const baseH = computeTileHeight(tile);
+        dummy.position.set(tile.x, baseH - 0.01, tile.z);
+        dummy.rotation.set(0, tileHash(tile.q * 3, tile.r * 5) * Math.PI * 2, 0);
+        dummy.scale.set(sc, sc, sc);
+        dummy.updateMatrix();
+        this.cityCenterMesh!.setMatrixAt(i, dummy.matrix);
+      });
+      this.cityCenterMesh.instanceMatrix.needsUpdate = true;
+      this.scene.add(this.cityCenterMesh);
+    }
+
+    // 7. Civilization-style City Boundary Ribbons (1 draw call)
+    const borderGeom = createCityBorderRibbonGeometry(
+      this.landTiles,
+      this.tileMap,
+      this.cityMap,
+      computeTileHeight
+    );
+    const borderMat = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.88,
+      side: THREE.DoubleSide,
+    });
+    this.cityBorderMesh = new THREE.Mesh(borderGeom, borderMat);
+    this.cityBorderMesh.renderOrder = 3;
+    this.scene.add(this.cityBorderMesh);
+
+    // 8. Dynamic Active City Perimeter Highlight Mesh
+    this.activeCityMesh = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      new THREE.MeshBasicMaterial({
+        color: 0xffea96,
+        transparent: true,
+        opacity: 0.96,
+        side: THREE.DoubleSide,
+        depthTest: false,
+      })
+    );
+    this.activeCityMesh.visible = false;
+    this.activeCityMesh.renderOrder = 9;
+    this.scene.add(this.activeCityMesh);
+
+    // 9. Toggleable Civ Hex Grid Overlay
     const gridGeom = createHexGridOverlay(gridTargets);
     const gridMat = new THREE.LineBasicMaterial({
       color: 0xe6d4a3,
       transparent: true,
-      opacity: 0.24,
+      opacity: 0.2,
     });
     this.gridLines = new THREE.LineSegments(gridGeom, gridMat);
     this.scene.add(this.gridLines);
 
-    // 7. Landmark Floating Labels
-    this.buildLandmarkPins(tiles);
+    // 10. City Nameplate Banners + Natural Peak/Island Pins
+    this.buildLabels(payload);
   }
 
-  private buildLandmarkPins(tiles: HexTile[]): void {
+  private buildLabels(payload: HexMapPayload): void {
     this.labelLayer.innerHTML = '';
+    this.cityBanners = [];
     this.landmarkPins = [];
 
-    for (const tile of tiles) {
+    for (const city of payload.cities) {
+      const centerTile = this.tileMap.get(`${city.centerQ},${city.centerR}`);
+      if (!centerTile) continue;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `city-banner city-banner--t${city.tier}`;
+      btn.innerHTML = `<span class="city-dot" style="background:${city.borderColor}"></span><span class="city-name">${city.shortName}</span>`;
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this.flyToCity(city.id);
+      });
+      this.labelLayer.appendChild(btn);
+
+      const h = computeTileHeight(centerTile) + (city.tier === 1 ? 0.95 : 0.75);
+      this.cityBanners.push({
+        city,
+        centerTile,
+        worldPos: new THREE.Vector3(centerTile.x, h, centerTile.z),
+        el: btn,
+        approxW: city.shortName.length * 11 + 28,
+      });
+    }
+
+    for (const tile of payload.tiles) {
       if (!tile.l) continue;
       const el = document.createElement('div');
       const isPeak = tile.t === 'MOUNTAIN' && tile.l.endsWith('산');
@@ -395,13 +543,67 @@ export class HexMapScene {
       el.textContent = tile.l;
       this.labelLayer.appendChild(el);
 
-      const h = computeTileHeight(tile) + (tile.t === 'MOUNTAIN' ? 1.8 : 0.65);
+      const h = computeTileHeight(tile) + (tile.t === 'MOUNTAIN' ? 1.85 : 0.65);
       this.landmarkPins.push({
         tile,
         worldPos: new THREE.Vector3(tile.x, h, tile.z),
         el,
+        approxW: tile.l.length * 10 + 18,
       });
     }
+  }
+
+  public getCity(cityId: string | undefined): CityMeta | null {
+    if (!cityId) return null;
+    return this.cityMap.get(cityId) ?? null;
+  }
+
+  public getCityTerrainSummary(cityId: string): Record<TerrainType, number> {
+    const counts: Record<TerrainType, number> = {
+      OCEAN: 0,
+      COAST: 0,
+      GRASSLAND: 0,
+      PLAINS: 0,
+      HILLS: 0,
+      MOUNTAIN: 0,
+    };
+    const tiles = this.tilesByCity.get(cityId) || [];
+    for (const t of tiles) counts[t.t]++;
+    return counts;
+  }
+
+  private updateActiveCityHighlight(cityId: string | null): void {
+    if (this.highlightedCityId === cityId) return;
+    this.highlightedCityId = cityId;
+
+    if (!this.activeCityMesh) return;
+    if (!cityId) {
+      this.activeCityMesh.visible = false;
+      return;
+    }
+
+    const cityTiles = this.tilesByCity.get(cityId);
+    if (!cityTiles || cityTiles.length === 0) {
+      this.activeCityMesh.visible = false;
+      return;
+    }
+
+    const nextGeom = createCityHighlightGeometry(cityTiles, this.tileMap, computeTileHeight);
+    this.activeCityMesh.geometry.dispose();
+    this.activeCityMesh.geometry = nextGeom;
+    this.activeCityMesh.visible = true;
+  }
+
+  public setEmpireLens(enabled: boolean): void {
+    if (!this.landMesh || !this.landMesh.instanceColor) return;
+    const src = enabled ? this.empireColors : this.terrainColors;
+    if (!src) return;
+    (this.landMesh.instanceColor.array as Float32Array).set(src);
+    this.landMesh.instanceColor.needsUpdate = true;
+  }
+
+  public setBordersVisible(visible: boolean): void {
+    if (this.cityBorderMesh) this.cityBorderMesh.visible = visible;
   }
 
   public setGridVisible(visible: boolean): void {
@@ -432,6 +634,24 @@ export class HexMapScene {
         progress: 0,
       };
     }
+  }
+
+  public flyToCity(cityId: string): void {
+    const city = this.cityMap.get(cityId);
+    if (!city) return;
+    const centerTile = this.tileMap.get(`${city.centerQ},${city.centerR}`);
+    if (!centerTile) return;
+
+    this.selectedTile = centerTile;
+    this.positionRing(this.selectedRing, centerTile);
+    this.updateActiveCityHighlight(city.id);
+    this.callbacks.onSelectTile(centerTile);
+
+    this.cameraLerpTarget = {
+      pos: new THREE.Vector3(centerTile.x + 2, 28, centerTile.z + 24),
+      target: new THREE.Vector3(centerTile.x, 0, centerTile.z),
+      progress: 0,
+    };
   }
 
   public resetCamera(): void {
@@ -498,6 +718,8 @@ export class HexMapScene {
     if (tile !== this.hoveredTile) {
       this.hoveredTile = tile;
       this.positionRing(this.hoverRing, tile);
+      const activeCityId = tile?.c ?? this.selectedTile?.c ?? null;
+      this.updateActiveCityHighlight(activeCityId);
       this.canvas.style.cursor = tile ? 'pointer' : 'grab';
       this.callbacks.onHoverTile(tile);
     }
@@ -515,31 +737,94 @@ export class HexMapScene {
 
     this.updatePointer(e);
     const tile = this.pickTile();
+    this.selectedTile = tile;
     this.positionRing(this.selectedRing, tile);
+    this.updateActiveCityHighlight(tile?.c ?? null);
     this.callbacks.onSelectTile(tile);
   };
 
   private onPointerLeave = (): void => {
     this.hoveredTile = null;
     this.positionRing(this.hoverRing, null);
+    this.updateActiveCityHighlight(this.selectedTile?.c ?? null);
     this.callbacks.onHoverTile(null);
   };
 
-  private updateLandmarkPins(): void {
-    if (!this.showLabels || this.landmarkPins.length === 0) return;
+  private updateLabels(): void {
+    if (!this.showLabels) return;
     const width = window.innerWidth;
     const height = window.innerHeight;
     const proj = new THREE.Vector3();
 
+    const camDist = this.camera.position.distanceTo(this.controls.target);
+    const maxTier = camDist > 76 ? 1 : camDist > 42 ? 2 : 3;
+    const activeCityId = this.hoveredTile?.c ?? this.selectedTile?.c ?? null;
+
+    // 2D AABB occupancy list for collision-free banner placement
+    const placed: Array<[number, number, number, number]> = [];
+    const collides = (x0: number, y0: number, x1: number, y1: number): boolean => {
+      for (const b of placed) {
+        if (x0 < b[2] && x1 > b[0] && y0 < b[3] && y1 > b[1]) return true;
+      }
+      return false;
+    };
+
+    // Place active city banner first so hovered/selected city is never culled
+    const orderedBanners = [...this.cityBanners].sort((a, b) => {
+      const aAct = a.city.id === activeCityId ? 0 : 1;
+      const bAct = b.city.id === activeCityId ? 0 : 1;
+      if (aAct !== bAct) return aAct - bAct;
+      if (a.city.tier !== b.city.tier) return a.city.tier - b.city.tier;
+      return b.city.tileCount - a.city.tileCount;
+    });
+
+    for (const banner of orderedBanners) {
+      const isActive = banner.city.id === activeCityId;
+      banner.el.classList.toggle('city-banner--active', isActive);
+
+      if (!isActive && banner.city.tier > maxTier) {
+        banner.el.style.display = 'none';
+        continue;
+      }
+
+      proj.copy(banner.worldPos).project(this.camera);
+      if (proj.z > 1 || proj.x < -1.1 || proj.x > 1.1 || proj.y < -1.1 || proj.y > 1.1) {
+        banner.el.style.display = 'none';
+        continue;
+      }
+
+      const sx = (proj.x * 0.5 + 0.5) * width;
+      const sy = (-proj.y * 0.5 + 0.5) * height;
+      const hw = banner.approxW * 0.5 + 4;
+      const hh = 13;
+
+      if (!isActive && collides(sx - hw, sy - hh * 2, sx + hw, sy + 2)) {
+        banner.el.style.display = 'none';
+        continue;
+      }
+
+      placed.push([sx - hw, sy - hh * 2, sx + hw, sy + 2]);
+      banner.el.style.display = 'inline-flex';
+      banner.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+    }
+
+    // Place natural landmarks & islands (독도, 한라산, 지리산, 설악산 등) if not colliding
     for (const pin of this.landmarkPins) {
       proj.copy(pin.worldPos).project(this.camera);
-      if (proj.z > 1) {
-        pin.el.style.opacity = '0';
+      if (proj.z > 1 || proj.x < -1.05 || proj.x > 1.05 || proj.y < -1.05 || proj.y > 1.05) {
+        pin.el.style.display = 'none';
         continue;
       }
       const sx = (proj.x * 0.5 + 0.5) * width;
       const sy = (-proj.y * 0.5 + 0.5) * height;
-      pin.el.style.opacity = '1';
+      const hw = pin.approxW * 0.5 + 3;
+      const isDokdo = pin.tile.l === '독도';
+      if (!isDokdo && collides(sx - hw, sy - 22, sx + hw, sy + 2)) {
+        pin.el.style.display = 'none';
+        continue;
+      }
+      placed.push([sx - hw, sy - 22, sx + hw, sy + 2]);
+      pin.el.style.display = 'block';
       pin.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
     }
   }
@@ -549,25 +834,24 @@ export class HexMapScene {
     const elapsed = this.clock.getElapsedTime();
 
     if (this.cameraLerpTarget) {
-      this.cameraLerpTarget.progress = Math.min(1, this.cameraLerpTarget.progress + 0.06);
+      this.cameraLerpTarget.progress = Math.min(1, this.cameraLerpTarget.progress + 0.055);
       const t = 1 - Math.pow(1 - this.cameraLerpTarget.progress, 3);
-      this.camera.position.lerp(this.cameraLerpTarget.pos, t * 0.25);
-      this.controls.target.lerp(this.cameraLerpTarget.target, t * 0.25);
+      this.camera.position.lerp(this.cameraLerpTarget.pos, t * 0.22);
+      this.controls.target.lerp(this.cameraLerpTarget.target, t * 0.22);
       if (
-        this.camera.position.distanceTo(this.cameraLerpTarget.pos) < 0.2 &&
-        this.controls.target.distanceTo(this.cameraLerpTarget.target) < 0.2
+        this.camera.position.distanceTo(this.cameraLerpTarget.pos) < 0.25 &&
+        this.controls.target.distanceTo(this.cameraLerpTarget.target) < 0.25
       ) {
         this.cameraLerpTarget = null;
       }
     }
 
-    // Subtle Civ-style ocean shimmer
     if (this.waterMesh) {
       this.waterMesh.position.y = Math.sin(elapsed * 1.4) * 0.015;
     }
 
     this.controls.update();
-    this.updateLandmarkPins();
+    this.updateLabels();
     this.renderer.render(this.scene, this.camera);
   };
 

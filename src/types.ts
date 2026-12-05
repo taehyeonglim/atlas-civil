@@ -6,6 +6,19 @@ export type TerrainType =
   | 'HILLS'
   | 'MOUNTAIN';
 
+export interface CityMeta {
+  id: string;
+  name: string;
+  shortName: string;
+  province: string;
+  tier: 1 | 2 | 3;
+  color: string;
+  borderColor: string;
+  centerQ: number;
+  centerR: number;
+  tileCount: number;
+}
+
 export interface HexTile {
   q: number;
   r: number;
@@ -17,7 +30,9 @@ export interface HexTile {
   t: TerrainType;
   f: 0 | 1; // forest feature
   p: string; // Korean province name
-  l?: string; // optional landmark label
+  c?: string; // cityId
+  cc?: 1; // 1 if city center hex
+  l?: string; // optional natural/island landmark label
 }
 
 export interface HexMapPayload {
@@ -26,10 +41,12 @@ export interface HexMapPayload {
     totalTiles: number;
     landTiles: number;
     waterTiles: number;
+    cityCount: number;
     maxElevation: number;
     counts: Record<TerrainType, number>;
     generatedAt: string;
   };
+  cities: CityMeta[];
   tiles: HexTile[];
 }
 
