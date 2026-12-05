@@ -214,6 +214,35 @@ async function bootstrap(): Promise<void> {
 
     syncAll();
     modals.openStartModal(Boolean(engine.getState()));
+
+    // Safety net: if OS Smart Zoom or browser pinch ever changes visualViewport.scale,
+    // counter-scale HUD and modal overlays so quiz popups & city cards stay fixed size.
+    const syncUiScaleLock = () => {
+      const vv = window.visualViewport;
+      if (!vv) return;
+      const modalOverlay = document.getElementById('game-modal-overlay');
+      const layers = [hudRoot, modalOverlay].filter(Boolean) as HTMLElement[];
+
+      if (Math.abs(vv.scale - 1) < 0.005) {
+        for (const el of layers) {
+          el.style.transform = '';
+          el.style.width = '';
+          el.style.height = '';
+        }
+      } else {
+        const inv = 1 / vv.scale;
+        for (const el of layers) {
+          el.style.width = `${vv.width * vv.scale}px`;
+          el.style.height = `${vv.height * vv.scale}px`;
+          el.style.transform = `translate3d(${vv.offsetLeft}px, ${vv.offsetTop}px, 0) scale(${inv})`;
+        }
+      }
+    };
+
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', syncUiScaleLock);
+      window.visualViewport.addEventListener('scroll', syncUiScaleLock);
+    }
   } catch (err) {
     console.error(err);
     const sub = loadingOverlay.querySelector('.loading-subtitle');

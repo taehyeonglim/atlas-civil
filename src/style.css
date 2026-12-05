@@ -21,6 +21,7 @@ body,
   height: 100%;
   overflow: hidden;
   overscroll-behavior: none;
+  touch-action: none;
   background: #0c1e2c;
   color: var(--civ-text);
   font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -45,6 +46,7 @@ body,
   inset: 0;
   pointer-events: none;
   overflow: hidden;
+  touch-action: none;
   z-index: 5;
 }
 
@@ -56,6 +58,7 @@ body,
   align-items: center;
   gap: 5px;
   pointer-events: auto;
+  touch-action: none;
   cursor: pointer;
   padding: 2px 8px 2px 6px;
   font-family: inherit;
@@ -133,6 +136,8 @@ body,
   position: fixed;
   inset: 0;
   pointer-events: none;
+  touch-action: none;
+  transform-origin: 0 0;
   z-index: 10;
 }
 
@@ -378,6 +383,7 @@ body,
   width: min(356px, calc(100vw - 32px));
   max-height: calc(100dvh - 110px);
   overflow-y: auto;
+  touch-action: pan-y;
   padding: 14px 16px;
   border-radius: var(--civ-radius);
   background: var(--civ-navy-strong);
@@ -842,6 +848,8 @@ body,
   display: grid;
   place-items: center;
   padding: 18px;
+  touch-action: none;
+  transform-origin: 0 0;
   background: rgba(5, 12, 20, 0.72);
   backdrop-filter: blur(6px);
 }
@@ -850,6 +858,7 @@ body,
   width: min(560px, 100%);
   max-height: calc(100dvh - 36px);
   overflow-y: auto;
+  touch-action: pan-y;
   background: linear-gradient(180deg, rgba(16, 31, 47, 0.98) 0%, rgba(10, 21, 33, 0.98) 100%);
   border: 1px solid var(--civ-gold);
   border-radius: 14px;

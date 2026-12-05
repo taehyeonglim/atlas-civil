@@ -156,6 +156,7 @@ export class HexMapScene {
   };
 
   private readonly zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
+  private lastGestureScale = 1;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -1031,17 +1032,41 @@ export class HexMapScene {
     this.startCameraLerp(target.clone().add(offset), target, 0.32);
   }
 
+  /**
+   * Immediate camera distance zoom used when intercepting trackpad pinch
+   * or wheel events over floating city banners without touching DOM scale.
+   */
+  public zoomByWheelDelta(deltaY: number): void {
+    this.cameraLerp = null;
+    const clamped = Math.max(-180, Math.min(180, deltaY));
+    const factor = Math.pow(1.0025, clamped);
+    const target = this.controls.target;
+    const offset = this.camera.position.clone().sub(target);
+    const nextDist = Math.max(
+      this.controls.minDistance,
+      Math.min(this.controls.maxDistance, offset.length() * factor)
+    );
+    offset.setLength(nextDist);
+    this.camera.position.copy(target).add(offset);
+  }
+
+  private isModalOpen(): boolean {
+    const overlay = document.getElementById('game-modal-overlay');
+    return Boolean(overlay && !overlay.classList.contains('hidden'));
+  }
+
   private bindEvents(): void {
     window.addEventListener('resize', this.onResize);
     this.canvas.addEventListener('pointermove', this.onPointerMove);
     this.canvas.addEventListener('pointerdown', this.onPointerDown);
     this.canvas.addEventListener('pointerup', this.onPointerUp);
     this.canvas.addEventListener('pointerleave', this.onPointerLeave);
-    this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
     this.canvas.addEventListener('touchstart', this.onTouchStart, { passive: true });
     this.canvas.addEventListener('contextmenu', this.onContextMenu);
-    window.addEventListener('gesturestart', this.onGesture as EventListener, { passive: false });
-    window.addEventListener('gesturechange', this.onGesture as EventListener, { passive: false });
+    window.addEventListener('wheel', this.onGlobalWheel, { capture: true, passive: false });
+    window.addEventListener('gesturestart', this.onGestureStart as EventListener, { capture: true, passive: false });
+    window.addEventListener('gesturechange', this.onGestureChange as EventListener, { capture: true, passive: false });
+    window.addEventListener('gestureend', this.onGestureEnd as EventListener, { capture: true, passive: false });
   }
 
   private onResize = (): void => {
@@ -1051,11 +1076,28 @@ export class HexMapScene {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
   };
 
-  private onWheel = (e: WheelEvent): void => {
-    this.cameraLerp = null;
-    // Prevent macOS/Windows trackpad pinch-zoom from zooming browser page DOM
-    if (e.ctrlKey) {
+  private onGlobalWheel = (e: WheelEvent): void => {
+    const targetEl = e.target as HTMLElement | null;
+
+    // Always block browser pinch-zoom (ctrlKey/metaKey + wheel) across the ENTIRE page
+    // so quiz popups and city cards NEVER enlarge with browser viewport zoom.
+    if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
+      if (!this.isModalOpen()) {
+        this.zoomByWheelDelta(e.deltaY * 2.2);
+      }
+      return;
+    }
+
+    if (e.target === this.canvas) {
+      this.cameraLerp = null;
+      return;
+    }
+
+    // Forward mouse wheel over floating city banners directly to 3D map zoom
+    if (!this.isModalOpen() && targetEl?.closest('.city-banner, .map-pin')) {
+      e.preventDefault();
+      this.zoomByWheelDelta(e.deltaY);
     }
   };
 
@@ -1067,8 +1109,31 @@ export class HexMapScene {
     e.preventDefault();
   };
 
-  private onGesture = (e: Event): void => {
+  private onGestureStart = (e: Event): void => {
     e.preventDefault();
+    this.lastGestureScale = (e as unknown as { scale?: number }).scale ?? 1;
+  };
+
+  private onGestureChange = (e: Event): void => {
+    e.preventDefault();
+    const scale = (e as unknown as { scale?: number }).scale ?? 1;
+    if (!this.isModalOpen() && this.lastGestureScale > 0 && scale > 0) {
+      const ratio = this.lastGestureScale / scale;
+      this.lastGestureScale = scale;
+      const target = this.controls.target;
+      const offset = this.camera.position.clone().sub(target);
+      const nextDist = Math.max(
+        this.controls.minDistance,
+        Math.min(this.controls.maxDistance, offset.length() * ratio)
+      );
+      offset.setLength(nextDist);
+      this.camera.position.copy(target).add(offset);
+    }
+  };
+
+  private onGestureEnd = (e: Event): void => {
+    e.preventDefault();
+    this.lastGestureScale = 1;
   };
 
   private updatePointer(e: PointerEvent): void {
@@ -1307,13 +1372,14 @@ export class HexMapScene {
   public dispose(): void {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.onResize);
-    window.removeEventListener('gesturestart', this.onGesture as EventListener);
-    window.removeEventListener('gesturechange', this.onGesture as EventListener);
+    window.removeEventListener('wheel', this.onGlobalWheel, { capture: true });
+    window.removeEventListener('gesturestart', this.onGestureStart as EventListener, { capture: true });
+    window.removeEventListener('gesturechange', this.onGestureChange as EventListener, { capture: true });
+    window.removeEventListener('gestureend', this.onGestureEnd as EventListener, { capture: true });
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
     this.canvas.removeEventListener('pointerleave', this.onPointerLeave);
-    this.canvas.removeEventListener('wheel', this.onWheel);
     this.canvas.removeEventListener('touchstart', this.onTouchStart);
     this.canvas.removeEventListener('contextmenu', this.onContextMenu);
     this.controls.dispose();
