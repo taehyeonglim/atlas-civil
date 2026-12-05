@@ -1,4 +1,5 @@
 import './style.css';
+import { soundEngine } from './audio/soundEngine';
 import { getCityTrait } from './data/cityTraits';
 import { ConquestOutcome, GameEngine } from './game/gameState';
 import { HexMapScene } from './scene/HexMapScene';
@@ -58,6 +59,11 @@ async function bootstrap(): Promise<void> {
 
   const handleConquestComplete = (outcome: ConquestOutcome) => {
     syncAll();
+    if (outcome.isNationalVictory || outcome.newlyMasteredProvince) {
+      soundEngine.playMasterFanfare();
+    } else {
+      soundEngine.playConquer();
+    }
     const tr = getCityTrait(outcome.city.id);
     modals.showToast(
       `${tr.emoji} ${outcome.city.name} 내 땅이 되었어요!`,
@@ -85,10 +91,13 @@ async function bootstrap(): Promise<void> {
   hud = new CivHud(hudRoot, {
     onAppModeChange: (mode) => {
       appMode = mode;
+      soundEngine.playClick();
+      soundEngine.setMode(mode);
       syncAll();
     },
     onNextTurn: () => {
       const y = engine.nextTurn();
+      soundEngine.playNextTurn();
       syncAll();
       modals.showToast(
         `▶️ ${engine.getState()?.turn ?? 1}턴이 시작되었어요!`,
@@ -98,24 +107,58 @@ async function bootstrap(): Promise<void> {
     },
     onOpenTech: () => modals.openTechModal(),
     onOpenPokedex: () => modals.openPokedexModal(),
-    onOpenStartMenu: () => modals.openStartModal(true),
+    onOpenStartMenu: () => {
+      soundEngine.playModalOpen();
+      modals.openStartModal(true);
+    },
     onOpenHelp: () => modals.openHelpModal(),
     onRequestConquerCity: (cityId) => handleCityAction(cityId),
-    onViewModeChange: (mode) => scene.setViewMode(mode),
-    onZoomIn: () => scene.zoomByStep(0.72),
-    onZoomOut: () => scene.zoomByStep(1.38),
+    onViewModeChange: (mode) => {
+      soundEngine.playClick();
+      scene.setViewMode(mode);
+    },
+    onZoomIn: () => {
+      soundEngine.playZoom(true);
+      scene.zoomByStep(0.72);
+    },
+    onZoomOut: () => {
+      soundEngine.playZoom(false);
+      scene.zoomByStep(1.38);
+    },
     onGoCapital: () => {
+      soundEngine.playClick();
       const capId = engine?.getState()?.capitalId;
       if (capId) scene.flyToCity(capId, 32);
       else scene.resetCamera();
     },
-    onToggleEmpireLens: (enabled) => scene.setEmpireLens(enabled),
-    onToggleBorders: (visible) => scene.setBordersVisible(visible),
-    onToggleGrid: (visible) => scene.setGridVisible(visible),
-    onToggleFoliage: (visible) => scene.setFoliageVisible(visible),
-    onToggleLabels: (visible) => scene.setLabelsVisible(visible),
-    onResetCamera: () => scene.resetCamera(),
-    onSelectCityFromSearch: (cityId) => scene.flyToCity(cityId, 32),
+    onToggleEmpireLens: (enabled) => {
+      soundEngine.playClick();
+      scene.setEmpireLens(enabled);
+    },
+    onToggleBorders: (visible) => {
+      soundEngine.playClick();
+      scene.setBordersVisible(visible);
+    },
+    onToggleGrid: (visible) => {
+      soundEngine.playClick();
+      scene.setGridVisible(visible);
+    },
+    onToggleFoliage: (visible) => {
+      soundEngine.playClick();
+      scene.setFoliageVisible(visible);
+    },
+    onToggleLabels: (visible) => {
+      soundEngine.playClick();
+      scene.setLabelsVisible(visible);
+    },
+    onResetCamera: () => {
+      soundEngine.playClick();
+      scene.resetCamera();
+    },
+    onSelectCityFromSearch: (cityId) => {
+      soundEngine.playClick();
+      scene.flyToCity(cityId, 32);
+    },
     resolveCity: (cityId) => scene.getCity(cityId),
     resolveCityTerrainSummary: (cityId) => scene.getCityTerrainSummary(cityId),
     resolveCityVisibility: (cityId) =>
@@ -123,7 +166,10 @@ async function bootstrap(): Promise<void> {
   });
 
   scene = new HexMapScene(canvas, labelLayer, {
-    onHoverTile: (tile) => hud.setHoveredTile(tile),
+    onHoverTile: (tile) => {
+      hud.setHoveredTile(tile);
+      if (tile?.c) soundEngine.playHover();
+    },
     onSelectTile: (tile) => {
       hud.setSelectedTile(tile);
       if (appMode === 'game' && tile?.c && engine?.getState()) {

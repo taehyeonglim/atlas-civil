@@ -151,6 +151,7 @@ body,
   top: 14px;
   left: 16px;
   right: 16px;
+  z-index: 30;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1901,4 +1902,94 @@ body,
   .remote-btn span {
     display: none;
   }
+}
+
+
+/* =========================================================
+   Sound Control Popover UI
+   ========================================================= */
+
+.sound-menu-wrap {
+  position: relative;
+}
+
+.sound-chip {
+  background: rgba(54, 48, 92, 0.72);
+  border-color: rgba(196, 178, 255, 0.55);
+  color: #f3eeff;
+}
+
+.sound-chip:hover {
+  background: rgba(78, 68, 128, 0.9);
+}
+
+.sound-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  width: 266px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(12, 24, 38, 0.97);
+  border: 1px solid var(--civ-gold);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+  z-index: 40;
+}
+
+.sound-pop-title {
+  font-family: 'Jua', 'Noto Sans KR', sans-serif;
+  font-size: 15px;
+  color: #ffe394;
+  margin-bottom: 12px;
+}
+
+.sound-row {
+  margin-bottom: 12px;
+}
+
+.sound-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #eef5fc;
+  margin-bottom: 6px;
+}
+
+.sound-toggle {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: #b7c6d4;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.sound-toggle.on {
+  background: rgba(52, 184, 130, 0.32);
+  border-color: #74f0be;
+  color: #e4fff3;
+}
+
+.sound-slider {
+  width: 100%;
+  accent-color: #f2c45a;
+  cursor: pointer;
+}
+
+.sound-slider:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.sound-quick-btn {
+  width: 100%;
+  text-align: center;
+  margin-top: 2px;
 }

@@ -1,3 +1,4 @@
+import { soundEngine } from '../audio/soundEngine';
 import { getCityTrait } from '../data/cityTraits';
 import { ConquestOutcome, GameEngine } from '../game/gameState';
 import { generateCityQuiz } from '../game/quizEngine';
@@ -57,6 +58,7 @@ export class GameModals {
 
   public close(): void {
     this.clearKeyHandler();
+    soundEngine.setDucked(false);
     this.overlay.classList.add('hidden');
     this.overlay.innerHTML = '';
   }
@@ -78,6 +80,8 @@ export class GameModals {
 
   public openHelpModal(): void {
     this.clearKeyHandler();
+    soundEngine.setDucked(true);
+    soundEngine.playModalOpen();
     this.overlay.innerHTML = `
       <div class="modal-card modal-card--wide">
         <div class="modal-header">
@@ -315,6 +319,7 @@ export class GameModals {
     this.overlay.querySelector('#btn-start-new')?.addEventListener('click', () => {
       const nameInput = this.overlay.querySelector('#input-player-name') as HTMLInputElement;
       const st = this.engine.startNewGame(nameInput.value, selectedColorId, selectedCapitalId);
+      soundEngine.playConquer();
       this.close();
       this.callbacks.onStartOrResume(st.capitalId);
       const tr = getCityTrait(selectedCapitalId);
@@ -330,6 +335,8 @@ export class GameModals {
     this.clearKeyHandler();
     const state = this.engine.getState();
     if (!state) return;
+    soundEngine.setDucked(true);
+    soundEngine.playModalOpen();
 
     const trait = getCityTrait(city.id);
     const cost = this.engine.getConquestCost(city.id);
@@ -419,6 +426,7 @@ export class GameModals {
 
       this.overlay.querySelector('#btn-gold-boost')?.addEventListener('click', () => {
         if (this.engine.convertGoldToEp(15, 15)) {
+          soundEngine.playGoldConvert();
           this.callbacks.onGameStateChanged();
           const foot = this.overlay.querySelector('#quiz-footer') as HTMLElement;
           foot.innerHTML = renderActionFooter();
@@ -494,6 +502,7 @@ export class GameModals {
     const hintBox = this.overlay.querySelector('#hint-card-box') as HTMLDivElement;
     hintBtn.addEventListener('click', () => {
       usedHint = true;
+      soundEngine.playHint();
       hintBox.classList.remove('hidden');
       hintBtn.disabled = true;
       hintBtn.textContent = '📖 지리 이야기를 읽었어요! 이제 정답을 골라 보세요';
@@ -508,6 +517,8 @@ export class GameModals {
       const picked = quiz.options[idx];
       if (!picked) return;
       isCorrectAnswer = picked.isCorrect;
+      if (isCorrectAnswer) soundEngine.playQuizCorrect();
+      else soundEngine.playQuizWrong();
 
       this.overlay.querySelectorAll('.quiz-option').forEach((b, i) => {
         (b as HTMLButtonElement).disabled = true;
@@ -546,6 +557,8 @@ export class GameModals {
     this.clearKeyHandler();
     const state = this.engine.getState();
     if (!state) return;
+    soundEngine.setDucked(true);
+    soundEngine.playModalOpen();
 
     const renderBody = () => {
       const st = this.engine.getState()!;
@@ -607,6 +620,7 @@ export class GameModals {
           const tid = (btn as HTMLElement).dataset.tech as TechId;
           if (this.engine.unlockTech(tid)) {
             const def = TECH_TREE.find((t) => t.id === tid);
+            soundEngine.playTechUnlock();
             this.callbacks.onGameStateChanged();
             this.showToast(`${def?.emoji} ${def?.name} 완성!`, def?.effectSummary || '', 'gold');
             mount();
@@ -620,6 +634,8 @@ export class GameModals {
 
   public openPokedexModal(): void {
     this.clearKeyHandler();
+    soundEngine.setDucked(true);
+    soundEngine.playModalOpen();
     const dex = this.engine.getPokedex();
     const discovered = new Set(dex.discoveredCityIds);
     const mastered = new Set(dex.masteredProvinces);

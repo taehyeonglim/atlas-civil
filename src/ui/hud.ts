@@ -1,3 +1,4 @@
+import { soundEngine } from '../audio/soundEngine';
 import { getCityTrait } from '../data/cityTraits';
 import { CityVisibility, SmartMissionHint, TurnYieldInfo } from '../game/gameState';
 import { PermanentPokedex, SavedGameState } from '../game/saveManager';
@@ -78,6 +79,10 @@ export class CivHud {
             <div class="brand-title-row">
               <h1 class="civ-title">우리 땅 문명 탐험대</h1>
               <button id="btn-open-help" class="help-chip" type="button">❓ 놀이 방법</button>
+              <div class="sound-menu-wrap">
+                <button id="btn-sound-menu" class="help-chip sound-chip" type="button" aria-expanded="false">🔊 소리</button>
+                <div id="sound-popover" class="sound-popover hidden" role="dialog" aria-label="소리 설정"></div>
+              </div>
             </div>
             <div class="mode-switch" role="group" aria-label="플레이 모드">
               <button id="btn-mode-game" class="mode-pill active" type="button">🎮 정복 게임</button>
@@ -144,6 +149,7 @@ export class CivHud {
     this.searchDropdown = this.root.querySelector('#city-search-dropdown') as HTMLDivElement;
 
     this.bindButtons();
+    this.bindSoundControl();
     this.bindSearch();
     this.renderTileCard();
   }
@@ -323,6 +329,118 @@ export class CivHud {
     } else {
       this.missionBarEl.classList.add('hidden');
     }
+  }
+
+  private bindSoundControl(): void {
+    const btn = this.root.querySelector('#btn-sound-menu') as HTMLButtonElement;
+    const popover = this.root.querySelector('#sound-popover') as HTMLDivElement;
+
+    const updateChipLabel = () => {
+      const s = soundEngine.getSettings();
+      if (!s.bgmEnabled && !s.sfxEnabled) {
+        btn.textContent = '🔇 음소거';
+      } else if (!s.bgmEnabled) {
+        btn.textContent = '🔔 효과음만';
+      } else if (!s.sfxEnabled) {
+        btn.textContent = '🎵 배경음만';
+      } else {
+        btn.textContent = '🔊 소리';
+      }
+    };
+
+    const renderPopover = () => {
+      const s = soundEngine.getSettings();
+      const allMuted = !s.bgmEnabled && !s.sfxEnabled;
+      popover.innerHTML = `
+        <div class="sound-pop-title">🎵 소리 · 배경음악 설정</div>
+        <div class="sound-row">
+          <div class="sound-row-top">
+            <span>🎵 배경음악 (국악 모험곡)</span>
+            <button id="btn-toggle-bgm" class="sound-toggle ${s.bgmEnabled ? 'on' : ''}" type="button">
+              ${s.bgmEnabled ? '켜짐' : '꺼짐'}
+            </button>
+          </div>
+          <input id="range-bgm" class="sound-slider" type="range" min="0" max="100" value="${Math.round(s.bgmVolume * 100)}" ${s.bgmEnabled ? '' : 'disabled'} />
+        </div>
+        <div class="sound-row">
+          <div class="sound-row-top">
+            <span>🔔 효과음 (퀴즈 · 정복)</span>
+            <button id="btn-toggle-sfx" class="sound-toggle ${s.sfxEnabled ? 'on' : ''}" type="button">
+              ${s.sfxEnabled ? '켜짐' : '꺼짐'}
+            </button>
+          </div>
+          <input id="range-sfx" class="sound-slider" type="range" min="0" max="100" value="${Math.round(s.sfxVolume * 100)}" ${s.sfxEnabled ? '' : 'disabled'} />
+        </div>
+        <button id="btn-classroom-mute" class="civ-btn sound-quick-btn" type="button">
+          ${allMuted ? '🔊 모든 소리 다시 켜기' : '🏫 교실 조용히 모드 (전부 끄기)'}
+        </button>
+      `;
+
+      popover.querySelector('#btn-toggle-bgm')?.addEventListener('click', () => {
+        const cur = soundEngine.getSettings();
+        soundEngine.updateSettings({ bgmEnabled: !cur.bgmEnabled });
+        soundEngine.playClick();
+        updateChipLabel();
+        renderPopover();
+      });
+
+      popover.querySelector('#btn-toggle-sfx')?.addEventListener('click', () => {
+        const cur = soundEngine.getSettings();
+        soundEngine.updateSettings({ sfxEnabled: !cur.sfxEnabled });
+        if (!cur.sfxEnabled) soundEngine.playClick();
+        updateChipLabel();
+        renderPopover();
+      });
+
+      popover.querySelector('#range-bgm')?.addEventListener('input', (e) => {
+        const val = Number((e.target as HTMLInputElement).value) / 100;
+        soundEngine.updateSettings({ bgmVolume: val });
+      });
+
+      popover.querySelector('#range-sfx')?.addEventListener('input', (e) => {
+        const val = Number((e.target as HTMLInputElement).value) / 100;
+        soundEngine.updateSettings({ sfxVolume: val });
+      });
+
+      popover.querySelector('#range-sfx')?.addEventListener('change', () => {
+        soundEngine.playClick();
+      });
+
+      popover.querySelector('#btn-classroom-mute')?.addEventListener('click', () => {
+        if (allMuted) {
+          soundEngine.updateSettings({ bgmEnabled: true, sfxEnabled: true });
+          soundEngine.playClick();
+        } else {
+          soundEngine.updateSettings({ bgmEnabled: false, sfxEnabled: false });
+        }
+        updateChipLabel();
+        renderPopover();
+      });
+    };
+
+    updateChipLabel();
+
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      soundEngine.unlock();
+      soundEngine.playClick();
+      const willOpen = popover.classList.contains('hidden');
+      if (willOpen) {
+        renderPopover();
+        popover.classList.remove('hidden');
+        btn.setAttribute('aria-expanded', 'true');
+      } else {
+        popover.classList.add('hidden');
+        btn.setAttribute('aria-expanded', 'false');
+      }
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!btn.parentElement?.contains(e.target as Node)) {
+        popover.classList.add('hidden');
+        btn.setAttribute('aria-expanded', 'false');
+      }
+    });
   }
 
   private bindSearch(): void {
