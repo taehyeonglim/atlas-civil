@@ -1626,7 +1626,7 @@ body,
 /* Real-time Mission Guide Bar */
 .mission-bar {
   position: fixed;
-  top: 84px;
+  top: calc(var(--topbar-bottom, 92px) + 10px);
   left: 50%;
   transform: translateX(-50%);
   pointer-events: auto;
@@ -1884,7 +1884,7 @@ body,
 }
 
 #toast-container {
-  top: 134px;
+  top: var(--toast-top, 148px);
 }
 
 @media (max-width: 960px) {

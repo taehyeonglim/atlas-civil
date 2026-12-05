@@ -151,6 +151,7 @@ export class CivHud {
     this.bindButtons();
     this.bindSoundControl();
     this.bindSearch();
+    this.bindTopbarOffsetObserver();
     this.renderTileCard();
   }
 
@@ -329,6 +330,28 @@ export class CivHud {
     } else {
       this.missionBarEl.classList.add('hidden');
     }
+  }
+
+  private bindTopbarOffsetObserver(): void {
+    const topbar = this.root.querySelector('.civ-topbar') as HTMLElement | null;
+    if (!topbar) return;
+
+    const syncOffsets = () => {
+      const topBottom = Math.ceil(topbar.getBoundingClientRect().bottom);
+      document.documentElement.style.setProperty('--topbar-bottom', `${topBottom}px`);
+
+      const missionHidden = this.missionBarEl.classList.contains('hidden');
+      const missionBottom = missionHidden
+        ? topBottom
+        : Math.ceil(this.missionBarEl.getBoundingClientRect().bottom);
+      document.documentElement.style.setProperty('--toast-top', `${missionBottom + 10}px`);
+    };
+
+    const ro = new ResizeObserver(syncOffsets);
+    ro.observe(topbar);
+    ro.observe(this.missionBarEl);
+    window.addEventListener('resize', syncOffsets);
+    requestAnimationFrame(syncOffsets);
   }
 
   private bindSoundControl(): void {
