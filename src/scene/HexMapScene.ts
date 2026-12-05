@@ -41,7 +41,7 @@ export interface GameVisualState {
 interface CityBanner {
   city: CityMeta;
   centerTile: HexTile;
-  worldPos: THREE.Vector3;
+  baseTopY: number;
   el: HTMLButtonElement;
   approxW: number;
 }
@@ -105,10 +105,18 @@ export class HexMapScene {
   private terrainColors: Float32Array | null = null;
   private empireColors: Float32Array | null = null;
   private empireLensEnabled = false;
+  private userBordersVisible = true;
   private gameVisual: GameVisualState | null = null;
 
   private landTiles: HexTile[] = [];
   private waterTiles: HexTile[] = [];
+  private mountainTiles: HexTile[] = [];
+  private hillTiles: HexTile[] = [];
+  private forestTiles: HexTile[] = [];
+  private forestBaseMatrices: THREE.Matrix4[] = [];
+  private centerTiles: HexTile[] = [];
+  private centerBaseMatrices: THREE.Matrix4[] = [];
+
   private tileMap = new Map<string, HexTile>();
   private cityMap = new Map<string, CityMeta>();
   private tilesByCity = new Map<string, HexTile[]>();
@@ -124,16 +132,30 @@ export class HexMapScene {
 
   private showLabels = true;
   private clock = new THREE.Clock();
+  private elapsedTime = 0;
   private rafId = 0;
 
-  private cameraLerpTarget: {
-    pos: THREE.Vector3;
-    target: THREE.Vector3;
-    progress: number;
+  private cameraLerp: {
+    startPos: THREE.Vector3;
+    endPos: THREE.Vector3;
+    startTarget: THREE.Vector3;
+    endTarget: THREE.Vector3;
+    elapsed: number;
+    duration: number;
   } | null = null;
 
   private readonly defaultPos = new THREE.Vector3(6, 62, 68);
   private readonly defaultTarget = new THREE.Vector3(2, 0, 2);
+
+  // World-space panning bounds keeping South Korea + Jeju + Ulleung/Dokdo framed
+  private readonly panBounds = {
+    minX: -52,
+    maxX: 66,
+    minZ: -64,
+    maxZ: 68,
+  };
+
+  private readonly zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -158,13 +180,14 @@ export class HexMapScene {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#0c1e2c');
-    this.scene.fog = new THREE.FogExp2('#0c1e2c', 0.0028);
+    this.scene.fog = new THREE.FogExp2('#0c1e2c', 0.0026);
 
+    // Tightened near/far frustum (2 -> 320) for 4x+ depth precision at all zoom levels
     this.camera = new THREE.PerspectiveCamera(
       42,
       window.innerWidth / window.innerHeight,
-      0.5,
-      500
+      2.0,
+      320
     );
     this.camera.position.copy(this.defaultPos);
 
@@ -183,15 +206,20 @@ export class HexMapScene {
     this.setupOceanBackdrop();
     this.scene.add(this.seaRouteGroup);
 
+    // Depth-tested rings with polygonOffset prevent Z-fighting AND mountain bleed-through
     const ringGeom = createHexRingGeometry(0.84, 1.03);
     this.hoverRing = new THREE.Mesh(
       ringGeom,
       new THREE.MeshBasicMaterial({
         color: 0xf6d57a,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.92,
         side: THREE.DoubleSide,
-        depthTest: false,
+        depthTest: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -5,
+        polygonOffsetUnits: -5,
       })
     );
     this.hoverRing.visible = false;
@@ -203,9 +231,13 @@ export class HexMapScene {
       new THREE.MeshBasicMaterial({
         color: 0xffb703,
         transparent: true,
-        opacity: 0.95,
+        opacity: 0.96,
         side: THREE.DoubleSide,
-        depthTest: false,
+        depthTest: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -6,
+        polygonOffsetUnits: -6,
       })
     );
     this.selectedRing.visible = false;
@@ -257,6 +289,12 @@ export class HexMapScene {
   public loadMap(payload: HexMapPayload): void {
     this.landTiles = [];
     this.waterTiles = [];
+    this.mountainTiles = [];
+    this.hillTiles = [];
+    this.forestTiles = [];
+    this.forestBaseMatrices = [];
+    this.centerTiles = [];
+    this.centerBaseMatrices = [];
     this.tileMap.clear();
     this.cityMap.clear();
     this.tilesByCity.clear();
@@ -266,10 +304,6 @@ export class HexMapScene {
       this.tilesByCity.set(city.id, []);
     }
 
-    const mountainTiles: HexTile[] = [];
-    const hillTiles: HexTile[] = [];
-    const forestTiles: HexTile[] = [];
-    const centerTiles: HexTile[] = [];
     const gridTargets: Array<{ x: number; z: number; topY: number }> = [];
 
     for (const tile of payload.tiles) {
@@ -283,11 +317,11 @@ export class HexMapScene {
         this.landTiles.push(tile);
         if (tile.c) this.tilesByCity.get(tile.c)?.push(tile);
         if (tile.cc === 1) {
-          centerTiles.push(tile);
+          this.centerTiles.push(tile);
         } else {
-          if (tile.t === 'MOUNTAIN') mountainTiles.push(tile);
-          if (tile.t === 'HILLS') hillTiles.push(tile);
-          if (tile.f === 1) forestTiles.push(tile);
+          if (tile.t === 'MOUNTAIN') this.mountainTiles.push(tile);
+          if (tile.t === 'HILLS') this.hillTiles.push(tile);
+          if (tile.f === 1) this.forestTiles.push(tile);
         }
       }
     }
@@ -297,6 +331,7 @@ export class HexMapScene {
     const color = new THREE.Color();
     const colorAlt = new THREE.Color();
     const cityCol = new THREE.Color();
+    const white = new THREE.Color(1, 1, 1);
 
     // 1. Land hex prisms + dual color buffers
     const landMat = new THREE.MeshStandardMaterial({
@@ -372,8 +407,8 @@ export class HexMapScene {
     if (this.waterMesh.instanceColor) this.waterMesh.instanceColor.needsUpdate = true;
     this.scene.add(this.waterMesh);
 
-    // 3. Sculpted 3D Mountains
-    if (mountainTiles.length > 0) {
+    // 3. Sculpted 3D Mountains (with per-instance color for Fog of War)
+    if (this.mountainTiles.length > 0) {
       const mGeom = createMountainGeometry();
       const mMat = new THREE.MeshStandardMaterial({
         vertexColors: true,
@@ -381,11 +416,11 @@ export class HexMapScene {
         metalness: 0.02,
         flatShading: true,
       });
-      this.mountainMesh = new THREE.InstancedMesh(mGeom, mMat, mountainTiles.length);
+      this.mountainMesh = new THREE.InstancedMesh(mGeom, mMat, this.mountainTiles.length);
       this.mountainMesh.castShadow = true;
       this.mountainMesh.receiveShadow = true;
 
-      mountainTiles.forEach((tile, i) => {
+      this.mountainTiles.forEach((tile, i) => {
         const baseH = computeTileHeight(tile);
         const peakScale = 0.85 + Math.min(1.45, ((tile.e - 550) / 800) * 1.45);
         dummy.position.set(tile.x, baseH - 0.04, tile.z);
@@ -393,13 +428,15 @@ export class HexMapScene {
         dummy.scale.set(1.0, peakScale, 1.0);
         dummy.updateMatrix();
         this.mountainMesh!.setMatrixAt(i, dummy.matrix);
+        this.mountainMesh!.setColorAt(i, white);
       });
       this.mountainMesh.instanceMatrix.needsUpdate = true;
+      if (this.mountainMesh.instanceColor) this.mountainMesh.instanceColor.needsUpdate = true;
       this.scene.add(this.mountainMesh);
     }
 
-    // 4. Rolling Hill Mounds
-    if (hillTiles.length > 0) {
+    // 4. Rolling Hill Mounds (with per-instance color for Fog of War)
+    if (this.hillTiles.length > 0) {
       const hGeom = createHillGeometry();
       const hMat = new THREE.MeshStandardMaterial({
         vertexColors: true,
@@ -407,11 +444,11 @@ export class HexMapScene {
         metalness: 0.02,
         flatShading: true,
       });
-      this.hillMesh = new THREE.InstancedMesh(hGeom, hMat, hillTiles.length);
+      this.hillMesh = new THREE.InstancedMesh(hGeom, hMat, this.hillTiles.length);
       this.hillMesh.castShadow = true;
       this.hillMesh.receiveShadow = true;
 
-      hillTiles.forEach((tile, i) => {
+      this.hillTiles.forEach((tile, i) => {
         const baseH = computeTileHeight(tile);
         const s = 0.85 + Math.min(0.65, ((tile.e - 220) / 330) * 0.65);
         dummy.position.set(tile.x, baseH - 0.03, tile.z);
@@ -419,13 +456,15 @@ export class HexMapScene {
         dummy.scale.set(1.0, s, 1.0);
         dummy.updateMatrix();
         this.hillMesh!.setMatrixAt(i, dummy.matrix);
+        this.hillMesh!.setColorAt(i, white);
       });
       this.hillMesh.instanceMatrix.needsUpdate = true;
+      if (this.hillMesh.instanceColor) this.hillMesh.instanceColor.needsUpdate = true;
       this.scene.add(this.hillMesh);
     }
 
     // 5. Stylized Pine Forest Clusters
-    if (forestTiles.length > 0) {
+    if (this.forestTiles.length > 0) {
       const fGeom = createForestGeometry();
       const fMat = new THREE.MeshStandardMaterial({
         vertexColors: true,
@@ -433,11 +472,11 @@ export class HexMapScene {
         metalness: 0.0,
         flatShading: true,
       });
-      this.forestMesh = new THREE.InstancedMesh(fGeom, fMat, forestTiles.length);
+      this.forestMesh = new THREE.InstancedMesh(fGeom, fMat, this.forestTiles.length);
       this.forestMesh.castShadow = true;
       this.forestMesh.receiveShadow = true;
 
-      forestTiles.forEach((tile, i) => {
+      this.forestTiles.forEach((tile, i) => {
         const baseH = computeTileHeight(tile);
         const yOff = tile.t === 'HILLS' ? baseH + 0.12 : baseH - 0.02;
         const sc = 0.85 + tileHash(tile.q - 3, tile.r + 9) * 0.3;
@@ -445,6 +484,7 @@ export class HexMapScene {
         dummy.rotation.set(0, tileHash(tile.q + 19, tile.r) * Math.PI * 2, 0);
         dummy.scale.set(sc, sc, sc);
         dummy.updateMatrix();
+        this.forestBaseMatrices.push(dummy.matrix.clone());
         this.forestMesh!.setMatrixAt(i, dummy.matrix);
       });
       this.forestMesh.instanceMatrix.needsUpdate = true;
@@ -452,7 +492,7 @@ export class HexMapScene {
     }
 
     // 6. 3D Low-Poly City Center Miniatures
-    if (centerTiles.length > 0) {
+    if (this.centerTiles.length > 0) {
       const cGeom = createCityCenterGeometry();
       const cMat = new THREE.MeshStandardMaterial({
         vertexColors: true,
@@ -460,11 +500,11 @@ export class HexMapScene {
         metalness: 0.08,
         flatShading: true,
       });
-      this.cityCenterMesh = new THREE.InstancedMesh(cGeom, cMat, centerTiles.length);
+      this.cityCenterMesh = new THREE.InstancedMesh(cGeom, cMat, this.centerTiles.length);
       this.cityCenterMesh.castShadow = true;
       this.cityCenterMesh.receiveShadow = true;
 
-      centerTiles.forEach((tile, i) => {
+      this.centerTiles.forEach((tile, i) => {
         const city = tile.c ? this.cityMap.get(tile.c) : undefined;
         const sc = city?.tier === 1 ? 1.24 : city?.tier === 2 ? 1.02 : 0.84;
         const baseH = computeTileHeight(tile);
@@ -472,13 +512,14 @@ export class HexMapScene {
         dummy.rotation.set(0, tileHash(tile.q * 3, tile.r * 5) * Math.PI * 2, 0);
         dummy.scale.set(sc, sc, sc);
         dummy.updateMatrix();
+        this.centerBaseMatrices.push(dummy.matrix.clone());
         this.cityCenterMesh!.setMatrixAt(i, dummy.matrix);
       });
       this.cityCenterMesh.instanceMatrix.needsUpdate = true;
       this.scene.add(this.cityCenterMesh);
     }
 
-    // 7. Civilization-style City Boundary Ribbons
+    // 7. Civilization-style City Boundary Ribbons (Atlas Mode)
     const borderGeom = createCityBorderRibbonGeometry(
       this.landTiles,
       this.tileMap,
@@ -490,6 +531,11 @@ export class HexMapScene {
       transparent: true,
       opacity: 0.82,
       side: THREE.DoubleSide,
+      depthTest: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
     this.cityBorderMesh = new THREE.Mesh(borderGeom, borderMat);
     this.cityBorderMesh.renderOrder = 3;
@@ -503,6 +549,11 @@ export class HexMapScene {
         transparent: true,
         opacity: 0.96,
         side: THREE.DoubleSide,
+        depthTest: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+        polygonOffsetUnits: -3,
       })
     );
     this.playerEmpireMesh.visible = false;
@@ -516,6 +567,11 @@ export class HexMapScene {
         transparent: true,
         opacity: 0.82,
         side: THREE.DoubleSide,
+        depthTest: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       })
     );
     this.frontierBorderMesh.visible = false;
@@ -530,7 +586,11 @@ export class HexMapScene {
         transparent: true,
         opacity: 0.96,
         side: THREE.DoubleSide,
-        depthTest: false,
+        depthTest: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -4,
       })
     );
     this.activeCityMesh.visible = false;
@@ -543,8 +603,10 @@ export class HexMapScene {
       color: 0xe6d4a3,
       transparent: true,
       opacity: 0.18,
+      depthWrite: false,
     });
     this.gridLines = new THREE.LineSegments(gridGeom, gridMat);
+    this.gridLines.renderOrder = 2;
     this.scene.add(this.gridLines);
 
     // 11. City Nameplate Banners + Natural Pins
@@ -570,13 +632,12 @@ export class HexMapScene {
       });
       this.labelLayer.appendChild(btn);
 
-      const h = computeTileHeight(centerTile) + (city.tier === 1 ? 0.95 : 0.75);
       this.cityBanners.push({
         city,
         centerTile,
-        worldPos: new THREE.Vector3(centerTile.x, h, centerTile.z),
+        baseTopY: computeTileHeight(centerTile),
         el: btn,
-        approxW: city.shortName.length * 11 + 36,
+        approxW: city.shortName.length * 12 + 42,
       });
     }
 
@@ -598,17 +659,18 @@ export class HexMapScene {
     }
   }
 
-  /**
-   * Synchronizes 3D Fog of War, player empire borders, frontier highlights,
-   * sea route arcs, and game-mode city banners.
-   */
   public syncGameVisuals(visual: GameVisualState): void {
     this.gameVisual = visual;
     this.refreshLandColors();
+    this.refreshFog3DProps();
 
     const isGame = visual.appMode === 'game';
 
-    // Update banner appearance for game vs atlas mode
+    // Hide full-map city borders in Game Mode so unexplored fogged borders aren't spoiled
+    if (this.cityBorderMesh) {
+      this.cityBorderMesh.visible = !isGame && this.userBordersVisible;
+    }
+
     for (const b of this.cityBanners) {
       const vis = visual.visibilityMap.get(b.city.id) || 'fogged';
       b.el.classList.remove(
@@ -688,6 +750,57 @@ export class HexMapScene {
     this.rebuildSeaRoutes(ownedSet, visual.unlockedTechs);
   }
 
+  /**
+   * Synchronizes 3D buildings, forests, mountains, and hills with Fog of War
+   * so unexplored regions never leak bright props on top of dark fogged tiles.
+   */
+  private refreshFog3DProps(): void {
+    const isGame = this.gameVisual?.appMode === 'game';
+    const visMap = this.gameVisual?.visibilityMap;
+
+    const isFogged = (tile: HexTile): boolean => {
+      if (!isGame || !visMap) return false;
+      return (tile.c ? visMap.get(tile.c) : 'fogged') === 'fogged';
+    };
+
+    if (this.cityCenterMesh) {
+      for (let i = 0; i < this.centerTiles.length; i++) {
+        this.cityCenterMesh.setMatrixAt(
+          i,
+          isFogged(this.centerTiles[i]) ? this.zeroMatrix : this.centerBaseMatrices[i]
+        );
+      }
+      this.cityCenterMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    if (this.forestMesh) {
+      for (let i = 0; i < this.forestTiles.length; i++) {
+        this.forestMesh.setMatrixAt(
+          i,
+          isFogged(this.forestTiles[i]) ? this.zeroMatrix : this.forestBaseMatrices[i]
+        );
+      }
+      this.forestMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    const white = new THREE.Color(1, 1, 1);
+    const fogTint = new THREE.Color('#344658');
+
+    if (this.mountainMesh) {
+      for (let i = 0; i < this.mountainTiles.length; i++) {
+        this.mountainMesh.setColorAt(i, isFogged(this.mountainTiles[i]) ? fogTint : white);
+      }
+      if (this.mountainMesh.instanceColor) this.mountainMesh.instanceColor.needsUpdate = true;
+    }
+
+    if (this.hillMesh) {
+      for (let i = 0; i < this.hillTiles.length; i++) {
+        this.hillMesh.setColorAt(i, isFogged(this.hillTiles[i]) ? fogTint : white);
+      }
+      if (this.hillMesh.instanceColor) this.hillMesh.instanceColor.needsUpdate = true;
+    }
+  }
+
   private rebuildSeaRoutes(ownedSet: Set<string>, unlockedTechs: TechId[]): void {
     while (this.seaRouteGroup.children.length > 0) {
       const child = this.seaRouteGroup.children[0] as THREE.Line;
@@ -761,17 +874,12 @@ export class HexMapScene {
       );
 
       if (vis === 'owned') {
-        if (this.empireLensEnabled) {
-          tmp.lerp(playerTint, 0.58);
-        } else {
-          tmp.lerp(playerTint, 0.24);
-        }
+        tmp.lerp(playerTint, this.empireLensEnabled ? 0.58 : 0.24);
       } else if (vis === 'frontier') {
-        // Bright natural terrain for conquerable frontier
+        // Bright natural terrain
       } else if (vis === 'locked_sea') {
         tmp.lerp(lockedColor, 0.45);
       } else {
-        // Fog of War
         tmp.lerp(fogColor, 0.82);
       }
 
@@ -800,6 +908,14 @@ export class HexMapScene {
     const tiles = this.tilesByCity.get(cityId) || [];
     for (const t of tiles) counts[t.t]++;
     return counts;
+  }
+
+  public clearHover(): void {
+    if (!this.hoveredTile) return;
+    this.hoveredTile = null;
+    this.positionRing(this.hoverRing, null);
+    this.updateActiveCityHighlight(this.selectedTile?.c ?? null);
+    this.callbacks.onHoverTile(null);
   }
 
   private updateActiveCityHighlight(cityId: string | null): void {
@@ -838,7 +954,11 @@ export class HexMapScene {
   }
 
   public setBordersVisible(visible: boolean): void {
-    if (this.cityBorderMesh) this.cityBorderMesh.visible = visible;
+    this.userBordersVisible = visible;
+    if (this.cityBorderMesh) {
+      const isGame = this.gameVisual?.appMode === 'game';
+      this.cityBorderMesh.visible = !isGame && visible;
+    }
   }
 
   public setGridVisible(visible: boolean): void {
@@ -854,20 +974,23 @@ export class HexMapScene {
     this.labelLayer.style.display = visible ? 'block' : 'none';
   }
 
+  private startCameraLerp(endPos: THREE.Vector3, endTarget: THREE.Vector3, duration = 0.55): void {
+    this.cameraLerp = {
+      startPos: this.camera.position.clone(),
+      endPos,
+      startTarget: this.controls.target.clone(),
+      endTarget,
+      elapsed: 0,
+      duration,
+    };
+  }
+
   public setViewMode(mode: ViewMode): void {
     const target = this.controls.target.clone();
     if (mode === 'topdown') {
-      this.cameraLerpTarget = {
-        pos: new THREE.Vector3(target.x, 96, target.z + 6),
-        target,
-        progress: 0,
-      };
+      this.startCameraLerp(new THREE.Vector3(target.x, 96, target.z + 6), target);
     } else {
-      this.cameraLerpTarget = {
-        pos: new THREE.Vector3(target.x + 4, 56, target.z + 60),
-        target,
-        progress: 0,
-      };
+      this.startCameraLerp(new THREE.Vector3(target.x + 4, 56, target.z + 60), target);
     }
   }
 
@@ -882,19 +1005,14 @@ export class HexMapScene {
     this.updateActiveCityHighlight(city.id);
     this.callbacks.onSelectTile(centerTile);
 
-    this.cameraLerpTarget = {
-      pos: new THREE.Vector3(centerTile.x + 2, zoomDist, centerTile.z + zoomDist * 0.85),
-      target: new THREE.Vector3(centerTile.x, 0, centerTile.z),
-      progress: 0,
-    };
+    this.startCameraLerp(
+      new THREE.Vector3(centerTile.x + 2, zoomDist, centerTile.z + zoomDist * 0.85),
+      new THREE.Vector3(centerTile.x, 0, centerTile.z)
+    );
   }
 
   public resetCamera(): void {
-    this.cameraLerpTarget = {
-      pos: this.defaultPos.clone(),
-      target: this.defaultTarget.clone(),
-      progress: 0,
-    };
+    this.startCameraLerp(this.defaultPos.clone(), this.defaultTarget.clone());
   }
 
   private bindEvents(): void {
@@ -903,12 +1021,38 @@ export class HexMapScene {
     this.canvas.addEventListener('pointerdown', this.onPointerDown);
     this.canvas.addEventListener('pointerup', this.onPointerUp);
     this.canvas.addEventListener('pointerleave', this.onPointerLeave);
+    this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
+    this.canvas.addEventListener('touchstart', this.onTouchStart, { passive: true });
+    this.canvas.addEventListener('contextmenu', this.onContextMenu);
+    window.addEventListener('gesturestart', this.onGesture as EventListener, { passive: false });
+    window.addEventListener('gesturechange', this.onGesture as EventListener, { passive: false });
   }
 
   private onResize = (): void => {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
+  };
+
+  private onWheel = (e: WheelEvent): void => {
+    this.cameraLerp = null;
+    // Prevent macOS/Windows trackpad pinch-zoom from zooming browser page DOM
+    if (e.ctrlKey) {
+      e.preventDefault();
+    }
+  };
+
+  private onTouchStart = (): void => {
+    this.cameraLerp = null;
+  };
+
+  private onContextMenu = (e: MouseEvent): void => {
+    e.preventDefault();
+  };
+
+  private onGesture = (e: Event): void => {
+    e.preventDefault();
   };
 
   private updatePointer(e: PointerEvent): void {
@@ -962,10 +1106,11 @@ export class HexMapScene {
 
   private onPointerDown = (e: PointerEvent): void => {
     this.pointerDownPos = { x: e.clientX, y: e.clientY };
-    this.cameraLerpTarget = null;
+    this.cameraLerp = null;
   };
 
   private onPointerUp = (e: PointerEvent): void => {
+    if (e.button !== 0) return;
     const dx = e.clientX - this.pointerDownPos.x;
     const dy = e.clientY - this.pointerDownPos.y;
     if (Math.hypot(dx, dy) > 6) return;
@@ -979,11 +1124,24 @@ export class HexMapScene {
   };
 
   private onPointerLeave = (): void => {
-    this.hoveredTile = null;
-    this.positionRing(this.hoverRing, null);
-    this.updateActiveCityHighlight(this.selectedTile?.c ?? null);
-    this.callbacks.onHoverTile(null);
+    this.clearHover();
   };
+
+  private clampCameraTarget(): void {
+    const t = this.controls.target;
+    const clampedX = Math.max(this.panBounds.minX, Math.min(this.panBounds.maxX, t.x));
+    const clampedZ = Math.max(this.panBounds.minZ, Math.min(this.panBounds.maxZ, t.z));
+    const dx = clampedX - t.x;
+    const dy = -t.y;
+    const dz = clampedZ - t.z;
+
+    if (dx !== 0 || dy !== 0 || dz !== 0) {
+      t.set(clampedX, 0, clampedZ);
+      this.camera.position.x += dx;
+      this.camera.position.y += dy;
+      this.camera.position.z += dz;
+    }
+  }
 
   private updateLabels(): void {
     if (!this.showLabels) return;
@@ -995,6 +1153,8 @@ export class HexMapScene {
     const maxTier = camDist > 76 ? 1 : camDist > 42 ? 2 : 3;
     const activeCityId = this.hoveredTile?.c ?? this.selectedTile?.c ?? null;
     const isGame = this.gameVisual?.appMode === 'game';
+    const topSafeY = width < 960 ? 132 : 84;
+    const closeZoomOffset = camDist < 28 ? 0.55 : 0.85;
 
     const placed: Array<[number, number, number, number]> = [];
     const collides = (x0: number, y0: number, x1: number, y1: number): boolean => {
@@ -1034,8 +1194,14 @@ export class HexMapScene {
         continue;
       }
 
-      proj.copy(banner.worldPos).project(this.camera);
-      if (proj.z > 1 || proj.x < -1.1 || proj.x > 1.1 || proj.y < -1.1 || proj.y > 1.1) {
+      proj.set(
+        banner.centerTile.x,
+        banner.baseTopY + closeZoomOffset,
+        banner.centerTile.z
+      ).project(this.camera);
+
+      // Guard both near (-1) and far (+1) clip planes to prevent inverted phantom labels
+      if (proj.z < -1 || proj.z > 1 || proj.x < -1.05 || proj.x > 1.05 || proj.y < -1.05 || proj.y > 1.05) {
         banner.el.style.display = 'none';
         continue;
       }
@@ -1044,6 +1210,11 @@ export class HexMapScene {
       const sy = (-proj.y * 0.5 + 0.5) * height;
       const hw = banner.approxW * 0.5 + 4;
       const hh = 13;
+
+      if (!isActive && sy - hh * 2 < topSafeY) {
+        banner.el.style.display = 'none';
+        continue;
+      }
 
       if (!isActive && collides(sx - hw, sy - hh * 2, sx + hw, sy + 2)) {
         banner.el.style.display = 'none';
@@ -1064,7 +1235,7 @@ export class HexMapScene {
         }
       }
       proj.copy(pin.worldPos).project(this.camera);
-      if (proj.z > 1 || proj.x < -1.05 || proj.x > 1.05 || proj.y < -1.05 || proj.y > 1.05) {
+      if (proj.z < -1 || proj.z > 1 || proj.x < -1.05 || proj.x > 1.05 || proj.y < -1.05 || proj.y > 1.05) {
         pin.el.style.display = 'none';
         continue;
       }
@@ -1072,6 +1243,10 @@ export class HexMapScene {
       const sy = (-proj.y * 0.5 + 0.5) * height;
       const hw = pin.approxW * 0.5 + 3;
       const isDokdo = pin.tile.l === '독도';
+      if (sy - 22 < topSafeY) {
+        pin.el.style.display = 'none';
+        continue;
+      }
       if (!isDokdo && collides(sx - hw, sy - 22, sx + hw, sy + 2)) {
         pin.el.style.display = 'none';
         continue;
@@ -1084,32 +1259,31 @@ export class HexMapScene {
 
   private animate = (): void => {
     this.rafId = requestAnimationFrame(this.animate);
-    const elapsed = this.clock.getElapsedTime();
+    const dt = Math.min(this.clock.getDelta(), 0.1);
+    this.elapsedTime += dt;
 
-    if (this.cameraLerpTarget) {
-      this.cameraLerpTarget.progress = Math.min(1, this.cameraLerpTarget.progress + 0.055);
-      const t = 1 - Math.pow(1 - this.cameraLerpTarget.progress, 3);
-      this.camera.position.lerp(this.cameraLerpTarget.pos, t * 0.22);
-      this.controls.target.lerp(this.cameraLerpTarget.target, t * 0.22);
-      if (
-        this.camera.position.distanceTo(this.cameraLerpTarget.pos) < 0.25 &&
-        this.controls.target.distanceTo(this.cameraLerpTarget.target) < 0.25
-      ) {
-        this.cameraLerpTarget = null;
+    if (this.cameraLerp) {
+      this.cameraLerp.elapsed += dt;
+      const rawT = Math.min(1, this.cameraLerp.elapsed / this.cameraLerp.duration);
+      const eased = 1 - Math.pow(1 - rawT, 3);
+      this.camera.position.lerpVectors(this.cameraLerp.startPos, this.cameraLerp.endPos, eased);
+      this.controls.target.lerpVectors(this.cameraLerp.startTarget, this.cameraLerp.endTarget, eased);
+      if (rawT >= 1) {
+        this.cameraLerp = null;
       }
     }
 
     if (this.waterMesh) {
-      this.waterMesh.position.y = Math.sin(elapsed * 1.4) * 0.015;
+      this.waterMesh.position.y = Math.sin(this.elapsedTime * 1.4) * 0.015;
     }
 
-    // Gentle pulse on frontier cities so conquerable borders catch the eye
     if (this.frontierBorderMesh && this.frontierBorderMesh.visible) {
       (this.frontierBorderMesh.material as THREE.MeshBasicMaterial).opacity =
-        0.62 + 0.26 * Math.sin(elapsed * 2.8);
+        0.62 + 0.26 * Math.sin(this.elapsedTime * 2.8);
     }
 
     this.controls.update();
+    this.clampCameraTarget();
     this.updateLabels();
     this.renderer.render(this.scene, this.camera);
   };
@@ -1117,10 +1291,15 @@ export class HexMapScene {
   public dispose(): void {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('gesturestart', this.onGesture as EventListener);
+    window.removeEventListener('gesturechange', this.onGesture as EventListener);
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
     this.canvas.removeEventListener('pointerleave', this.onPointerLeave);
+    this.canvas.removeEventListener('wheel', this.onWheel);
+    this.canvas.removeEventListener('touchstart', this.onTouchStart);
+    this.canvas.removeEventListener('contextmenu', this.onContextMenu);
     this.controls.dispose();
     this.renderer.dispose();
   }

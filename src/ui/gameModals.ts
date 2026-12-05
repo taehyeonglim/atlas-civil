@@ -35,6 +35,11 @@ export class GameModals {
         this.close();
       }
     });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !this.overlay.classList.contains('hidden') && this.engine.getState()) {
+        this.close();
+      }
+    });
     document.body.appendChild(this.overlay);
 
     this.toastContainer = document.createElement('div');

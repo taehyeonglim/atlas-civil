@@ -125,6 +125,11 @@ async function bootstrap(): Promise<void> {
     onCityBannerClick: (cityId) => handleCityAction(cityId),
   });
 
+  // Clear stale 3D hover ring whenever cursor enters interactive HUD panels
+  hudRoot.querySelectorAll('.civ-topbar, .civ-legend, .civ-inspector').forEach((panel) => {
+    panel.addEventListener('pointerenter', () => scene.clearHover());
+  });
+
   try {
     const res = await fetch('./data/korea-hex-map.json');
     if (!res.ok) {

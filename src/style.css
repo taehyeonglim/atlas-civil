@@ -20,6 +20,7 @@ body,
   width: 100%;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
   background: #0c1e2c;
   color: var(--civ-text);
   font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -31,6 +32,7 @@ body,
   width: 100%;
   height: 100%;
   cursor: grab;
+  touch-action: none;
 }
 
 #map-canvas:active {
@@ -1434,7 +1436,7 @@ body,
 /* Toast Notifications */
 #toast-container {
   position: fixed;
-  top: 86px;
+  top: 96px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 60;
@@ -1443,6 +1445,28 @@ body,
   gap: 8px;
   pointer-events: none;
   width: min(440px, calc(100vw - 32px));
+}
+
+@media (max-width: 1320px) {
+  .civ-topbar {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .res-pill {
+    padding: 4px 8px;
+    font-size: 11.5px;
+  }
+
+  .civ-btn,
+  .game-btn {
+    padding: 5px 9px;
+    font-size: 11.5px;
+  }
+
+  #toast-container {
+    top: 118px;
+  }
 }
 
 .civ-toast {
