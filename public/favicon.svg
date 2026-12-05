@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#173854"/>
+      <stop offset="100%" stop-color="#0b1d2e"/>
+    </linearGradient>
+    <linearGradient id="hex" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#87c954"/>
+      <stop offset="100%" stop-color="#4e8c35"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffe799"/>
+      <stop offset="100%" stop-color="#c99332"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+  <!-- Pointy-top 3D hex slab -->
+  <polygon points="32,8 53,20 53,44 32,56 11,44 11,20" fill="#2c4f24" stroke="url(#gold)" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32,8 53,20 53,39 32,51 11,39 11,20" fill="url(#hex)"/>
+  <!-- Stylized mountain + golden star emblem -->
+  <polygon points="21,37 32,20 43,37" fill="#e9efe4" opacity="0.92"/>
+  <polygon points="27,37 36,24 46,37" fill="#9ea899" opacity="0.88"/>
+  <polygon points="32,12 34.2,17.2 39.8,17.7 35.5,21.3 36.8,26.8 32,23.8 27.2,26.8 28.5,21.3 24.2,17.7 29.8,17.2" fill="url(#gold)" stroke="#5c3e0b" stroke-width="0.9"/>
+</svg>
