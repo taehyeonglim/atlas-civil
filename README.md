@@ -6,6 +6,16 @@
 
 ---
 
+## 🎬 플레이 화면 트레일러
+
+![우리 땅 문명 탐험대 플레이 트레일러](docs/trailer.gif)
+
+> 🎥 **[고화질 MP4 트레일러 영상 파일 보기 / 다운로드 (`docs/trailer.mp4`, 1280×720)](docs/trailer.mp4)**
+>
+> *수록 장면: ① 시작 수도 선택 → ② 3D 서울 줌인 & 전장의 안개 → ③ 이웃 도시 지리 퀴즈 & 50% 반값 정복 → ④ 다음 턴 수확 & 167종 지리 도감 → ⑤ 전체 지도 & 영토 색칠 파노라마*
+
+---
+
 ## ✨ 주요 기능
 
 ### 1. 🗺️ 실제 대한민국 3D 문명 헥사 지형도
@@ -70,6 +80,9 @@
 ```text
 atlas-civil/
 ├── .github/workflows/deploy.yml      # GitHub Pages 자동 빌드·배포 워크플로우
+├── docs/
+│   ├── trailer.mp4                   # 1280×720 H.264 플레이 트레일러 영상
+│   └── trailer.gif                   # README 인라인 자동재생 미리보기
 ├── public/data/korea-hex-map.json    # 전처리된 남한 4,849타일 & 167개 시·군 정적 데이터
 ├── scripts/generate-map.mjs          # GeoJSON + Terrarium DEM → 헥사 지형 데이터 생성기
 ├── src/
