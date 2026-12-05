@@ -1,0 +1,584 @@
+import * as THREE from 'three';
+import { MapControls } from 'three/addons/controls/MapControls.js';
+import {
+  createBeveledHexGeometry,
+  createForestGeometry,
+  createHexGridOverlay,
+  createHexRingGeometry,
+  createHillGeometry,
+  createMountainGeometry,
+} from '../hex/hexGeometry';
+import { HexTile, TERRAIN_CATALOG, ViewMode } from '../types';
+
+export interface SceneCallbacks {
+  onHoverTile: (tile: HexTile | null) => void;
+  onSelectTile: (tile: HexTile | null) => void;
+}
+
+interface LandmarkPin {
+  tile: HexTile;
+  worldPos: THREE.Vector3;
+  el: HTMLDivElement;
+}
+
+function tileHash(q: number, r: number): number {
+  let n = Math.imul(q, 374761393) + Math.imul(r, 668265263);
+  n = (n ^ (n >>> 13)) * 1274126177;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+}
+
+export function computeTileHeight(tile: HexTile): number {
+  switch (tile.t) {
+    case 'OCEAN':
+      return 0.14;
+    case 'COAST':
+      return 0.21;
+    case 'GRASSLAND':
+      return 0.42 + Math.min(0.1, (tile.e / 90) * 0.1);
+    case 'PLAINS':
+      return 0.54 + Math.min(0.14, ((tile.e - 90) / 130) * 0.14);
+    case 'HILLS':
+      return 0.78 + Math.min(0.28, ((tile.e - 220) / 330) * 0.28);
+    case 'MOUNTAIN':
+      return 1.05 + Math.min(0.55, ((tile.e - 550) / 900) * 0.55);
+  }
+}
+
+export class HexMapScene {
+  private canvas: HTMLCanvasElement;
+  private labelLayer: HTMLDivElement;
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private controls: MapControls;
+  private callbacks: SceneCallbacks;
+
+  private raycaster = new THREE.Raycaster();
+  private pointer = new THREE.Vector2(-99, -99);
+  private pointerDownPos = { x: 0, y: 0 };
+
+  private landMesh: THREE.InstancedMesh | null = null;
+  private waterMesh: THREE.InstancedMesh | null = null;
+  private mountainMesh: THREE.InstancedMesh | null = null;
+  private hillMesh: THREE.InstancedMesh | null = null;
+  private forestMesh: THREE.InstancedMesh | null = null;
+  private gridLines: THREE.LineSegments | null = null;
+
+  private landTiles: HexTile[] = [];
+  private waterTiles: HexTile[] = [];
+  private landmarkPins: LandmarkPin[] = [];
+
+  private hoverRing: THREE.Mesh;
+  private selectedRing: THREE.Mesh;
+  private hoveredTile: HexTile | null = null;
+
+  private showLabels = true;
+  private clock = new THREE.Clock();
+  private rafId = 0;
+
+  private cameraLerpTarget: {
+    pos: THREE.Vector3;
+    target: THREE.Vector3;
+    progress: number;
+  } | null = null;
+
+  private readonly defaultPos = new THREE.Vector3(6, 62, 68);
+  private readonly defaultTarget = new THREE.Vector3(2, 0, 2);
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    labelLayer: HTMLDivElement,
+    callbacks: SceneCallbacks
+  ) {
+    this.canvas = canvas;
+    this.labelLayer = labelLayer;
+    this.callbacks = callbacks;
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.12;
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color('#0c1e2c');
+    this.scene.fog = new THREE.FogExp2('#0c1e2c', 0.0032);
+
+    this.camera = new THREE.PerspectiveCamera(
+      42,
+      window.innerWidth / window.innerHeight,
+      0.5,
+      500
+    );
+    this.camera.position.copy(this.defaultPos);
+
+    this.controls = new MapControls(this.camera, this.canvas);
+    this.controls.target.copy(this.defaultTarget);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.07;
+    this.controls.minDistance = 14;
+    this.controls.maxDistance = 155;
+    this.controls.maxPolarAngle = Math.PI * 0.44;
+    this.controls.minPolarAngle = 0.08;
+    this.controls.screenSpacePanning = false;
+    this.controls.update();
+
+    this.setupLighting();
+    this.setupOceanBackdrop();
+
+    // Hover & selection golden rings
+    const ringGeom = createHexRingGeometry(0.84, 1.03);
+    this.hoverRing = new THREE.Mesh(
+      ringGeom,
+      new THREE.MeshBasicMaterial({
+        color: 0xf6d57a,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        depthTest: false,
+      })
+    );
+    this.hoverRing.visible = false;
+    this.hoverRing.renderOrder = 10;
+    this.scene.add(this.hoverRing);
+
+    this.selectedRing = new THREE.Mesh(
+      createHexRingGeometry(0.8, 1.06),
+      new THREE.MeshBasicMaterial({
+        color: 0xffb703,
+        transparent: true,
+        opacity: 0.95,
+        side: THREE.DoubleSide,
+        depthTest: false,
+      })
+    );
+    this.selectedRing.visible = false;
+    this.selectedRing.renderOrder = 11;
+    this.scene.add(this.selectedRing);
+
+    this.bindEvents();
+    this.animate();
+  }
+
+  private setupLighting(): void {
+    const hemi = new THREE.HemisphereLight(0xdbeeff, 0x3b3326, 0.95);
+    this.scene.add(hemi);
+
+    const sun = new THREE.DirectionalLight(0xfff1d6, 2.05);
+    sun.position.set(48, 78, 42);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.near = 10;
+    sun.shadow.camera.far = 220;
+    const d = 72;
+    sun.shadow.camera.left = -d;
+    sun.shadow.camera.right = d;
+    sun.shadow.camera.top = d;
+    sun.shadow.camera.bottom = -d;
+    sun.shadow.bias = -0.0005;
+    this.scene.add(sun);
+
+    const rim = new THREE.DirectionalLight(0x7cc6fe, 0.45);
+    rim.position.set(-55, 35, -48);
+    this.scene.add(rim);
+  }
+
+  private setupOceanBackdrop(): void {
+    const plane = new THREE.Mesh(
+      new THREE.PlaneGeometry(800, 800),
+      new THREE.MeshStandardMaterial({
+        color: 0x0b1f2e,
+        roughness: 0.85,
+        metalness: 0.15,
+      })
+    );
+    plane.rotation.x = -Math.PI / 2;
+    plane.position.y = -0.02;
+    plane.receiveShadow = true;
+    this.scene.add(plane);
+  }
+
+  public loadTiles(tiles: HexTile[]): void {
+    this.landTiles = [];
+    this.waterTiles = [];
+    const mountainTiles: HexTile[] = [];
+    const hillTiles: HexTile[] = [];
+    const forestTiles: HexTile[] = [];
+    const gridTargets: Array<{ x: number; z: number; topY: number }> = [];
+
+    for (const tile of tiles) {
+      const topY = computeTileHeight(tile);
+      gridTargets.push({ x: tile.x, z: tile.z, topY });
+
+      if (tile.t === 'OCEAN' || tile.t === 'COAST') {
+        this.waterTiles.push(tile);
+      } else {
+        this.landTiles.push(tile);
+        if (tile.t === 'MOUNTAIN') mountainTiles.push(tile);
+        if (tile.t === 'HILLS') hillTiles.push(tile);
+        if (tile.f === 1) forestTiles.push(tile);
+      }
+    }
+
+    const hexGeom = createBeveledHexGeometry();
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    const colorAlt = new THREE.Color();
+
+    // 1. Land hex prisms
+    const landMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.82,
+      metalness: 0.04,
+      flatShading: true,
+    });
+    this.landMesh = new THREE.InstancedMesh(hexGeom, landMat, this.landTiles.length);
+    this.landMesh.castShadow = true;
+    this.landMesh.receiveShadow = true;
+
+    this.landTiles.forEach((tile, i) => {
+      const h = computeTileHeight(tile);
+      dummy.position.set(tile.x, 0, tile.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, h, 1);
+      dummy.updateMatrix();
+      this.landMesh!.setMatrixAt(i, dummy.matrix);
+
+      const meta = TERRAIN_CATALOG[tile.t];
+      color.set(meta.color);
+      colorAlt.set(meta.colorAlt);
+      const t = tileHash(tile.q, tile.r);
+      color.lerp(colorAlt, t);
+      this.landMesh!.setColorAt(i, color);
+    });
+    this.landMesh.instanceMatrix.needsUpdate = true;
+    if (this.landMesh.instanceColor) this.landMesh.instanceColor.needsUpdate = true;
+    this.scene.add(this.landMesh);
+
+    // 2. Water hex prisms
+    const waterMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.32,
+      metalness: 0.22,
+      flatShading: true,
+    });
+    this.waterMesh = new THREE.InstancedMesh(hexGeom, waterMat, this.waterTiles.length);
+    this.waterMesh.receiveShadow = true;
+
+    this.waterTiles.forEach((tile, i) => {
+      const h = computeTileHeight(tile);
+      dummy.position.set(tile.x, 0, tile.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, h, 1);
+      dummy.updateMatrix();
+      this.waterMesh!.setMatrixAt(i, dummy.matrix);
+
+      const meta = TERRAIN_CATALOG[tile.t];
+      color.set(meta.color);
+      colorAlt.set(meta.colorAlt);
+      const t = tileHash(tile.q + 11, tile.r - 7);
+      color.lerp(colorAlt, t);
+      this.waterMesh!.setColorAt(i, color);
+    });
+    this.waterMesh.instanceMatrix.needsUpdate = true;
+    if (this.waterMesh.instanceColor) this.waterMesh.instanceColor.needsUpdate = true;
+    this.scene.add(this.waterMesh);
+
+    // 3. Sculpted 3D Mountains
+    if (mountainTiles.length > 0) {
+      const mGeom = createMountainGeometry();
+      const mMat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.88,
+        metalness: 0.02,
+        flatShading: true,
+      });
+      this.mountainMesh = new THREE.InstancedMesh(mGeom, mMat, mountainTiles.length);
+      this.mountainMesh.castShadow = true;
+      this.mountainMesh.receiveShadow = true;
+
+      mountainTiles.forEach((tile, i) => {
+        const baseH = computeTileHeight(tile);
+        const peakScale = 0.85 + Math.min(1.45, ((tile.e - 550) / 800) * 1.45);
+        dummy.position.set(tile.x, baseH - 0.04, tile.z);
+        dummy.rotation.set(0, tileHash(tile.q, tile.r) * Math.PI * 2, 0);
+        dummy.scale.set(1.0, peakScale, 1.0);
+        dummy.updateMatrix();
+        this.mountainMesh!.setMatrixAt(i, dummy.matrix);
+      });
+      this.mountainMesh.instanceMatrix.needsUpdate = true;
+      this.scene.add(this.mountainMesh);
+    }
+
+    // 4. Rolling Hill Mounds
+    if (hillTiles.length > 0) {
+      const hGeom = createHillGeometry();
+      const hMat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.85,
+        metalness: 0.02,
+        flatShading: true,
+      });
+      this.hillMesh = new THREE.InstancedMesh(hGeom, hMat, hillTiles.length);
+      this.hillMesh.castShadow = true;
+      this.hillMesh.receiveShadow = true;
+
+      hillTiles.forEach((tile, i) => {
+        const baseH = computeTileHeight(tile);
+        const s = 0.85 + Math.min(0.65, ((tile.e - 220) / 330) * 0.65);
+        dummy.position.set(tile.x, baseH - 0.03, tile.z);
+        dummy.rotation.set(0, tileHash(tile.q + 5, tile.r + 3) * Math.PI * 2, 0);
+        dummy.scale.set(1.0, s, 1.0);
+        dummy.updateMatrix();
+        this.hillMesh!.setMatrixAt(i, dummy.matrix);
+      });
+      this.hillMesh.instanceMatrix.needsUpdate = true;
+      this.scene.add(this.hillMesh);
+    }
+
+    // 5. Stylized Pine Forest Clusters
+    if (forestTiles.length > 0) {
+      const fGeom = createForestGeometry();
+      const fMat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.9,
+        metalness: 0.0,
+        flatShading: true,
+      });
+      this.forestMesh = new THREE.InstancedMesh(fGeom, fMat, forestTiles.length);
+      this.forestMesh.castShadow = true;
+      this.forestMesh.receiveShadow = true;
+
+      forestTiles.forEach((tile, i) => {
+        const baseH = computeTileHeight(tile);
+        const yOff = tile.t === 'HILLS' ? baseH + 0.12 : baseH - 0.02;
+        const sc = 0.85 + tileHash(tile.q - 3, tile.r + 9) * 0.3;
+        dummy.position.set(tile.x, yOff, tile.z);
+        dummy.rotation.set(0, tileHash(tile.q + 19, tile.r) * Math.PI * 2, 0);
+        dummy.scale.set(sc, sc, sc);
+        dummy.updateMatrix();
+        this.forestMesh!.setMatrixAt(i, dummy.matrix);
+      });
+      this.forestMesh.instanceMatrix.needsUpdate = true;
+      this.scene.add(this.forestMesh);
+    }
+
+    // 6. Toggleable Civ Hex Grid Overlay
+    const gridGeom = createHexGridOverlay(gridTargets);
+    const gridMat = new THREE.LineBasicMaterial({
+      color: 0xe6d4a3,
+      transparent: true,
+      opacity: 0.24,
+    });
+    this.gridLines = new THREE.LineSegments(gridGeom, gridMat);
+    this.scene.add(this.gridLines);
+
+    // 7. Landmark Floating Labels
+    this.buildLandmarkPins(tiles);
+  }
+
+  private buildLandmarkPins(tiles: HexTile[]): void {
+    this.labelLayer.innerHTML = '';
+    this.landmarkPins = [];
+
+    for (const tile of tiles) {
+      if (!tile.l) continue;
+      const el = document.createElement('div');
+      const isPeak = tile.t === 'MOUNTAIN' && tile.l.endsWith('산');
+      el.className = isPeak ? 'map-pin map-pin--peak' : 'map-pin';
+      el.textContent = tile.l;
+      this.labelLayer.appendChild(el);
+
+      const h = computeTileHeight(tile) + (tile.t === 'MOUNTAIN' ? 1.8 : 0.65);
+      this.landmarkPins.push({
+        tile,
+        worldPos: new THREE.Vector3(tile.x, h, tile.z),
+        el,
+      });
+    }
+  }
+
+  public setGridVisible(visible: boolean): void {
+    if (this.gridLines) this.gridLines.visible = visible;
+  }
+
+  public setFoliageVisible(visible: boolean): void {
+    if (this.forestMesh) this.forestMesh.visible = visible;
+  }
+
+  public setLabelsVisible(visible: boolean): void {
+    this.showLabels = visible;
+    this.labelLayer.style.display = visible ? 'block' : 'none';
+  }
+
+  public setViewMode(mode: ViewMode): void {
+    const target = this.controls.target.clone();
+    if (mode === 'topdown') {
+      this.cameraLerpTarget = {
+        pos: new THREE.Vector3(target.x, 96, target.z + 6),
+        target,
+        progress: 0,
+      };
+    } else {
+      this.cameraLerpTarget = {
+        pos: new THREE.Vector3(target.x + 4, 56, target.z + 60),
+        target,
+        progress: 0,
+      };
+    }
+  }
+
+  public resetCamera(): void {
+    this.cameraLerpTarget = {
+      pos: this.defaultPos.clone(),
+      target: this.defaultTarget.clone(),
+      progress: 0,
+    };
+  }
+
+  private bindEvents(): void {
+    window.addEventListener('resize', this.onResize);
+    this.canvas.addEventListener('pointermove', this.onPointerMove);
+    this.canvas.addEventListener('pointerdown', this.onPointerDown);
+    this.canvas.addEventListener('pointerup', this.onPointerUp);
+    this.canvas.addEventListener('pointerleave', this.onPointerLeave);
+  }
+
+  private onResize = (): void => {
+    this.camera.aspect = window.innerWidth / window.innerHeight;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+  };
+
+  private updatePointer(e: PointerEvent): void {
+    const rect = this.canvas.getBoundingClientRect();
+    this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  }
+
+  private pickTile(): HexTile | null {
+    const targets: THREE.Object3D[] = [];
+    if (this.landMesh) targets.push(this.landMesh);
+    if (this.waterMesh) targets.push(this.waterMesh);
+    if (targets.length === 0) return null;
+
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hits = this.raycaster.intersectObjects(targets, false);
+    if (hits.length === 0) return null;
+
+    const hit = hits[0];
+    if (hit.instanceId === undefined) return null;
+    if (hit.object === this.landMesh) {
+      return this.landTiles[hit.instanceId] ?? null;
+    }
+    if (hit.object === this.waterMesh) {
+      return this.waterTiles[hit.instanceId] ?? null;
+    }
+    return null;
+  }
+
+  private positionRing(ring: THREE.Mesh, tile: HexTile | null): void {
+    if (!tile) {
+      ring.visible = false;
+      return;
+    }
+    ring.visible = true;
+    ring.position.set(tile.x, computeTileHeight(tile) + 0.04, tile.z);
+  }
+
+  private onPointerMove = (e: PointerEvent): void => {
+    this.updatePointer(e);
+    const tile = this.pickTile();
+    if (tile !== this.hoveredTile) {
+      this.hoveredTile = tile;
+      this.positionRing(this.hoverRing, tile);
+      this.canvas.style.cursor = tile ? 'pointer' : 'grab';
+      this.callbacks.onHoverTile(tile);
+    }
+  };
+
+  private onPointerDown = (e: PointerEvent): void => {
+    this.pointerDownPos = { x: e.clientX, y: e.clientY };
+    this.cameraLerpTarget = null;
+  };
+
+  private onPointerUp = (e: PointerEvent): void => {
+    const dx = e.clientX - this.pointerDownPos.x;
+    const dy = e.clientY - this.pointerDownPos.y;
+    if (Math.hypot(dx, dy) > 6) return;
+
+    this.updatePointer(e);
+    const tile = this.pickTile();
+    this.positionRing(this.selectedRing, tile);
+    this.callbacks.onSelectTile(tile);
+  };
+
+  private onPointerLeave = (): void => {
+    this.hoveredTile = null;
+    this.positionRing(this.hoverRing, null);
+    this.callbacks.onHoverTile(null);
+  };
+
+  private updateLandmarkPins(): void {
+    if (!this.showLabels || this.landmarkPins.length === 0) return;
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const proj = new THREE.Vector3();
+
+    for (const pin of this.landmarkPins) {
+      proj.copy(pin.worldPos).project(this.camera);
+      if (proj.z > 1) {
+        pin.el.style.opacity = '0';
+        continue;
+      }
+      const sx = (proj.x * 0.5 + 0.5) * width;
+      const sy = (-proj.y * 0.5 + 0.5) * height;
+      pin.el.style.opacity = '1';
+      pin.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+    }
+  }
+
+  private animate = (): void => {
+    this.rafId = requestAnimationFrame(this.animate);
+    const elapsed = this.clock.getElapsedTime();
+
+    if (this.cameraLerpTarget) {
+      this.cameraLerpTarget.progress = Math.min(1, this.cameraLerpTarget.progress + 0.06);
+      const t = 1 - Math.pow(1 - this.cameraLerpTarget.progress, 3);
+      this.camera.position.lerp(this.cameraLerpTarget.pos, t * 0.25);
+      this.controls.target.lerp(this.cameraLerpTarget.target, t * 0.25);
+      if (
+        this.camera.position.distanceTo(this.cameraLerpTarget.pos) < 0.2 &&
+        this.controls.target.distanceTo(this.cameraLerpTarget.target) < 0.2
+      ) {
+        this.cameraLerpTarget = null;
+      }
+    }
+
+    // Subtle Civ-style ocean shimmer
+    if (this.waterMesh) {
+      this.waterMesh.position.y = Math.sin(elapsed * 1.4) * 0.015;
+    }
+
+    this.controls.update();
+    this.updateLandmarkPins();
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  public dispose(): void {
+    cancelAnimationFrame(this.rafId);
+    window.removeEventListener('resize', this.onResize);
+    this.canvas.removeEventListener('pointermove', this.onPointerMove);
+    this.canvas.removeEventListener('pointerdown', this.onPointerDown);
+    this.canvas.removeEventListener('pointerup', this.onPointerUp);
+    this.canvas.removeEventListener('pointerleave', this.onPointerLeave);
+    this.controls.dispose();
+    this.renderer.dispose();
+  }
+}
