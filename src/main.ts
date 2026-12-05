@@ -24,7 +24,11 @@ async function bootstrap(): Promise<void> {
   const syncAll = () => {
     if (!engine) return;
     const state = engine.getState();
-    hud.updateGameBar(state, engine.getTurnYields(), engine.getPokedex());
+    hud.updateGameBar(state, engine.getTurnYields(), engine.getPokedex(), {
+      availableTechCount: engine.getAvailableTechCount(),
+      needsNextTurn: engine.needsNextTurnForEp(),
+      missionHint: engine.getSmartMissionHint(),
+    });
     hud.refreshInspector();
 
     scene.syncGameVisuals({
@@ -56,23 +60,23 @@ async function bootstrap(): Promise<void> {
     syncAll();
     const tr = getCityTrait(outcome.city.id);
     modals.showToast(
-      `${tr.emoji} ${outcome.city.name} 영토 편입!`,
-      `${tr.nickname}${outcome.bonusGold > 0 ? ` · 보너스 +${outcome.bonusGold}🪙 +${outcome.bonusStars}⭐` : ''}`,
+      `${tr.emoji} ${outcome.city.name} 내 땅이 되었어요!`,
+      `${tr.nickname}${outcome.bonusGold > 0 ? ` · 보너스 💰+${outcome.bonusGold} ⭐+${outcome.bonusStars}` : ''}`,
       'success'
     );
 
     if (outcome.newlyMasteredProvince) {
       modals.showToast(
         `🏅 ${outcome.newlyMasteredProvince} 마스터 달성!`,
-        `도 전체 통일 보너스 +35🌟 +35🪙 +5⭐ 및 영구 수입 증가!`,
+        `도 전체 통일 선물 ⚡+35 💰+35 ⭐+5! 매 턴 수입도 늘어났어요!`,
         'gold'
       );
     }
 
     if (outcome.isNationalVictory) {
       modals.showToast(
-        `👑 대한민국 167개 시·군 천하통일!`,
-        `축하합니다! 대한민국 모든 도시를 정복한 최고의 지리 마스터가 되었어요!`,
+        `👑 대한민국 167개 시·군 모두 통일!`,
+        `축하해요! 대한민국 모든 도시를 정복한 최고의 지리 박사가 되었어요!`,
         'gold'
       );
     }
@@ -87,23 +91,31 @@ async function bootstrap(): Promise<void> {
       const y = engine.nextTurn();
       syncAll();
       modals.showToast(
-        `▶️ 턴 ${engine.getState()?.turn ?? 1} 시작!`,
-        `내 도시들에서 개척력 +${y.epPerTurn}🌟, 황금 +${y.goldPerTurn}🪙을 수확했어요.`,
+        `▶️ ${engine.getState()?.turn ?? 1}턴이 시작되었어요!`,
+        `내 도시들에서 ⚡개척력 +${y.epPerTurn}, 💰황금 +${y.goldPerTurn}을 모았어요.`,
         'info'
       );
     },
     onOpenTech: () => modals.openTechModal(),
     onOpenPokedex: () => modals.openPokedexModal(),
     onOpenStartMenu: () => modals.openStartModal(true),
+    onOpenHelp: () => modals.openHelpModal(),
     onRequestConquerCity: (cityId) => handleCityAction(cityId),
     onViewModeChange: (mode) => scene.setViewMode(mode),
+    onZoomIn: () => scene.zoomByStep(0.72),
+    onZoomOut: () => scene.zoomByStep(1.38),
+    onGoCapital: () => {
+      const capId = engine?.getState()?.capitalId;
+      if (capId) scene.flyToCity(capId, 32);
+      else scene.resetCamera();
+    },
     onToggleEmpireLens: (enabled) => scene.setEmpireLens(enabled),
     onToggleBorders: (visible) => scene.setBordersVisible(visible),
     onToggleGrid: (visible) => scene.setGridVisible(visible),
     onToggleFoliage: (visible) => scene.setFoliageVisible(visible),
     onToggleLabels: (visible) => scene.setLabelsVisible(visible),
     onResetCamera: () => scene.resetCamera(),
-    onSelectCityFromSearch: (cityId) => scene.flyToCity(cityId),
+    onSelectCityFromSearch: (cityId) => scene.flyToCity(cityId, 32),
     resolveCity: (cityId) => scene.getCity(cityId),
     resolveCityTerrainSummary: (cityId) => scene.getCityTerrainSummary(cityId),
     resolveCityVisibility: (cityId) =>
@@ -126,9 +138,11 @@ async function bootstrap(): Promise<void> {
   });
 
   // Clear stale 3D hover ring whenever cursor enters interactive HUD panels
-  hudRoot.querySelectorAll('.civ-topbar, .civ-legend, .civ-inspector').forEach((panel) => {
-    panel.addEventListener('pointerenter', () => scene.clearHover());
-  });
+  hudRoot
+    .querySelectorAll('.civ-topbar, .mission-bar, .map-remote, .civ-legend, .civ-inspector')
+    .forEach((panel) => {
+      panel.addEventListener('pointerenter', () => scene.clearHover());
+    });
 
   try {
     const res = await fetch('./data/korea-hex-map.json');
@@ -158,7 +172,7 @@ async function bootstrap(): Promise<void> {
     console.error(err);
     const sub = loadingOverlay.querySelector('.loading-subtitle');
     if (sub) {
-      sub.textContent = '지형 데이터를 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.';
+      sub.textContent = '지도를 불러오지 못했어요. 새로고침해 주세요!';
     }
     return;
   }

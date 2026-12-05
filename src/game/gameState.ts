@@ -41,6 +41,14 @@ export interface ConquestOutcome {
   isNationalVictory: boolean;
 }
 
+export interface SmartMissionHint {
+  emoji: string;
+  text: string;
+  actionLabel?: string;
+  actionType?: 'fly_city' | 'next_turn' | 'open_tech';
+  targetCityId?: string;
+}
+
 export class GameEngine {
   public readonly cities: CityMeta[];
   public readonly cityMap: Map<string, CityMeta>;
@@ -159,6 +167,124 @@ export class GameEngine {
 
   public hasTech(techId: TechId): boolean {
     return this.state?.unlockedTechs.includes(techId) ?? false;
+  }
+
+  public getAvailableTechCount(): number {
+    if (!this.state) return 0;
+    let count = 0;
+    for (const tech of TECH_TREE) {
+      if (this.hasTech(tech.id)) continue;
+      if (tech.requires && !this.hasTech(tech.requires)) continue;
+      if (this.state.gold >= tech.costGold) count++;
+    }
+    return count;
+  }
+
+  public needsNextTurnForEp(): boolean {
+    if (!this.state) return false;
+    const visMap = this.getCityVisibilityMap();
+    let minQuizCost = Infinity;
+    for (const [id, vis] of visMap.entries()) {
+      if (vis !== 'frontier') continue;
+      const cost = this.getConquestCost(id);
+      if (cost.quizEp < minQuizCost) minQuizCost = cost.quizEp;
+    }
+    return minQuizCost !== Infinity && this.state.ep < minQuizCost;
+  }
+
+  public getSmartMissionHint(): SmartMissionHint | null {
+    if (!this.state) return null;
+    if (this.state.ownedCityIds.length >= this.cities.length) {
+      return {
+        emoji: '👑',
+        text: '대한민국 167개 시·군을 모두 정복했어요! 이제 지리 도감에서 모든 도시 이야기를 감상해 보세요!',
+      };
+    }
+
+    const visMap = this.getCityVisibilityMap();
+    const frontierIds: string[] = [];
+    for (const [id, vis] of visMap.entries()) {
+      if (vis === 'frontier') frontierIds.push(id);
+    }
+
+    // 1. First conquest tutorial mission
+    if (this.state.ownedCityIds.length === 1 && frontierIds.length > 0) {
+      const sample = this.cityMap.get(frontierIds[0]);
+      return {
+        emoji: '🎯',
+        text: `첫 미션: 반짝이는 이웃 도시(${sample?.shortName ?? '이웃 도시'})를 눌러 지리 퀴즈를 풀어 보세요!`,
+        actionLabel: '이웃 도시로 가기 👉',
+        actionType: 'fly_city',
+        targetCityId: frontierIds[0],
+      };
+    }
+
+    // 2. Low EP -> gently guide to Next Turn
+    if (this.needsNextTurnForEp()) {
+      return {
+        emoji: '⚡',
+        text: '개척력이 부족해요! 반짝이는 [다음 턴] 버튼을 눌러 새 에너지를 모아 볼까요?',
+        actionLabel: '다음 턴 수확 ▶️',
+        actionType: 'next_turn',
+      };
+    }
+
+    // 3. Affordable tech available
+    if (this.getAvailableTechCount() > 0) {
+      const firstTech = TECH_TREE.find(
+        (t) =>
+          !this.hasTech(t.id) &&
+          (!t.requires || this.hasTech(t.requires)) &&
+          this.state!.gold >= t.costGold
+      );
+      if (firstTech) {
+        return {
+          emoji: firstTech.emoji,
+          text: `황금이 모였어요! [기술 연구]에서 '${firstTech.name}'을 배울 수 있어요!`,
+          actionLabel: '기술 배우기 🔬',
+          actionType: 'open_tech',
+        };
+      }
+    }
+
+    // 4. Close to mastering a province (1~3 cities left & at least 1 is frontier)
+    const ownedSet = new Set(this.state.ownedCityIds);
+    for (const [prov, ids] of this.provincesMap.entries()) {
+      if (this.state.masteredProvinces.includes(prov)) continue;
+      const remaining = ids.filter((id) => !ownedSet.has(id));
+      if (remaining.length > 0 && remaining.length <= 3) {
+        const reachable = remaining.find((id) => visMap.get(id) === 'frontier');
+        if (reachable) {
+          const shortProv = prov.replace(/(특별자치도|특별자치시|특별시|광역시|도)$/, '');
+          return {
+            emoji: '🏅',
+            text: `${shortProv} 마스터까지 딱 ${remaining.length}곳 남았어요! 모두 모으면 큰 보너스를 받아요!`,
+            actionLabel: '남은 도시 보기 👉',
+            actionType: 'fly_city',
+            targetCityId: reachable,
+          };
+        }
+      }
+    }
+
+    // 5. General frontier exploration
+    if (frontierIds.length > 0) {
+      const pick = this.cityMap.get(frontierIds[0]);
+      return {
+        emoji: '🧭',
+        text: `지금 도전할 수 있는 이웃 도시가 ${frontierIds.length}곳 있어요! '${pick?.shortName ?? ''}'부터 탐험해 볼까요?`,
+        actionLabel: `${pick?.shortName ?? '도시'}로 이동 👉`,
+        actionType: 'fly_city',
+        targetCityId: frontierIds[0],
+      };
+    }
+
+    return {
+      emoji: '⛵',
+      text: '바다 건너 섬 도시로 가려면 [기술 연구]에서 항해 기술을 배워 보세요!',
+      actionLabel: '기술 연구 열기 🔬',
+      actionType: 'open_tech',
+    };
   }
 
   public getCityVisibilityMap(): Map<string, CityVisibility> {

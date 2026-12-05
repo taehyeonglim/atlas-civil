@@ -1015,6 +1015,22 @@ export class HexMapScene {
     this.startCameraLerp(this.defaultPos.clone(), this.defaultTarget.clone());
   }
 
+  /**
+   * Smoothly zooms camera closer (factor < 1) or farther (factor > 1)
+   * for on-screen + / - buttons used on trackpads & tablets.
+   */
+  public zoomByStep(factor: number): void {
+    const target = this.controls.target.clone();
+    const offset = this.camera.position.clone().sub(target);
+    const curDist = offset.length();
+    const nextDist = Math.max(
+      this.controls.minDistance,
+      Math.min(this.controls.maxDistance, curDist * factor)
+    );
+    offset.setLength(nextDist);
+    this.startCameraLerp(target.clone().add(offset), target, 0.32);
+  }
+
   private bindEvents(): void {
     window.addEventListener('resize', this.onResize);
     this.canvas.addEventListener('pointermove', this.onPointerMove);

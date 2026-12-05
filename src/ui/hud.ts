@@ -1,5 +1,5 @@
 import { getCityTrait } from '../data/cityTraits';
-import { CityVisibility, TurnYieldInfo } from '../game/gameState';
+import { CityVisibility, SmartMissionHint, TurnYieldInfo } from '../game/gameState';
 import { PermanentPokedex, SavedGameState } from '../game/saveManager';
 import { getExplorerRank } from '../game/seaRoutes';
 import {
@@ -20,8 +20,12 @@ export interface HudCallbacks {
   onOpenTech: () => void;
   onOpenPokedex: () => void;
   onOpenStartMenu: () => void;
+  onOpenHelp: () => void;
   onRequestConquerCity: (cityId: string) => void;
   onViewModeChange: (mode: ViewMode) => void;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onGoCapital: () => void;
   onToggleEmpireLens: (enabled: boolean) => void;
   onToggleBorders: (visible: boolean) => void;
   onToggleGrid: (visible: boolean) => void;
@@ -44,6 +48,7 @@ export class CivHud {
   private root: HTMLElement;
   private tileCardEl: HTMLElement;
   private gameBarEl: HTMLElement;
+  private missionBarEl: HTMLElement;
   private atlasToolsEl: HTMLElement;
   private searchInput: HTMLInputElement;
   private searchDropdown: HTMLDivElement;
@@ -68,48 +73,53 @@ export class CivHud {
     this.root.innerHTML = `
       <header class="civ-topbar">
         <div class="civ-brand">
-          <div class="civ-emblem" aria-hidden="true">⬡</div>
+          <div class="civ-emblem" aria-hidden="true">🏰</div>
           <div>
-            <h1 class="civ-title">ATLAS CIVIL</h1>
+            <div class="brand-title-row">
+              <h1 class="civ-title">우리 땅 문명 탐험대</h1>
+              <button id="btn-open-help" class="help-chip" type="button">❓ 놀이 방법</button>
+            </div>
             <div class="mode-switch" role="group" aria-label="플레이 모드">
               <button id="btn-mode-game" class="mode-pill active" type="button">🎮 정복 게임</button>
-              <button id="btn-mode-atlas" class="mode-pill" type="button">🗺️ 자유 지도</button>
+              <button id="btn-mode-atlas" class="mode-pill" type="button">🗺️ 전체 지도 보기</button>
             </div>
           </div>
         </div>
 
         <div id="game-resource-bar" class="game-bar"></div>
 
-        <div class="civ-controls">
-          <div id="atlas-only-tools" class="atlas-tools hidden">
-            <div class="civ-search-wrap">
-              <input
-                id="city-search-input"
-                class="civ-search-input"
-                type="search"
-                placeholder="도시 검색 (서울, 경주...)"
-                autocomplete="off"
-                aria-label="도시 검색"
-              />
-              <div id="city-search-dropdown" class="civ-search-dropdown"></div>
-            </div>
-            <button id="btn-borders" class="civ-btn active" type="button">경계</button>
-            <button id="btn-labels" class="civ-btn active" type="button">도시명</button>
-            <button id="btn-grid" class="civ-btn active" type="button">격자</button>
-            <button id="btn-foliage" class="civ-btn active" type="button">숲</button>
+        <div id="atlas-only-tools" class="atlas-tools hidden">
+          <div class="civ-search-wrap">
+            <input
+              id="city-search-input"
+              class="civ-search-input"
+              type="search"
+              placeholder="도시 이름 검색 (서울, 경주, 제주...)"
+              autocomplete="off"
+              aria-label="도시 검색"
+            />
+            <div id="city-search-dropdown" class="civ-search-dropdown"></div>
           </div>
-
-          <div class="civ-segmented" role="group" aria-label="카메라 시점">
-            <button id="btn-view-3d" class="civ-btn active" type="button">3D</button>
-            <button id="btn-view-top" class="civ-btn" type="button">전략</button>
-          </div>
-          <button id="btn-empire" class="civ-btn" type="button">영토색</button>
-          <button id="btn-reset" class="civ-btn" type="button">초기화</button>
+          <button id="btn-borders" class="civ-btn active" type="button">도시 경계</button>
+          <button id="btn-labels" class="civ-btn active" type="button">도시명</button>
+          <button id="btn-grid" class="civ-btn active" type="button">격자</button>
+          <button id="btn-foliage" class="civ-btn active" type="button">숲</button>
         </div>
       </header>
 
+      <div id="mission-guide-bar" class="mission-bar hidden" aria-live="polite"></div>
+
+      <div class="map-remote" aria-label="지도 조작 리모컨">
+        <button id="btn-zoom-in" class="remote-btn" type="button" title="지도 크게 보기">➕<span>확대</span></button>
+        <button id="btn-zoom-out" class="remote-btn" type="button" title="지도 넓게 보기">➖<span>축소</span></button>
+        <button id="btn-go-home" class="remote-btn" type="button" title="내 수도로 이동">🏠<span>내 수도</span></button>
+        <button id="btn-toggle-view" class="remote-btn" type="button" title="입체 뷰 / 위에서 보기 전환">📐<span>위에서</span></button>
+        <button id="btn-empire" class="remote-btn" type="button" title="내 땅 색칠 강조">🎨<span>색칠</span></button>
+        <button id="btn-reset" class="remote-btn" type="button" title="처음 화면으로">🔄<span>전체</span></button>
+      </div>
+
       <aside class="civ-legend" aria-label="지형 범례">
-        <div class="civ-panel-heading">지형 범례</div>
+        <div class="civ-panel-heading">🗺️ 땅과 바다 모양</div>
         <div class="legend-grid">
           ${TERRAIN_ORDER.map((id) => {
             const info = TERRAIN_CATALOG[id];
@@ -121,13 +131,13 @@ export class CivHud {
             `;
           }).join('')}
         </div>
-        <div class="controls-hint">좌드래그 이동 · 휠 확대 · 우드래그 회전 · 🧭 인접 도시 클릭 정복</div>
       </aside>
 
       <section id="tile-inspector" class="civ-inspector" aria-live="polite"></section>
     `;
 
     this.gameBarEl = this.root.querySelector('#game-resource-bar') as HTMLElement;
+    this.missionBarEl = this.root.querySelector('#mission-guide-bar') as HTMLElement;
     this.atlasToolsEl = this.root.querySelector('#atlas-only-tools') as HTMLElement;
     this.tileCardEl = this.root.querySelector('#tile-inspector') as HTMLElement;
     this.searchInput = this.root.querySelector('#city-search-input') as HTMLInputElement;
@@ -141,14 +151,19 @@ export class CivHud {
   private bindButtons(): void {
     const btnModeGame = this.root.querySelector('#btn-mode-game') as HTMLButtonElement;
     const btnModeAtlas = this.root.querySelector('#btn-mode-atlas') as HTMLButtonElement;
-    const btn3d = this.root.querySelector('#btn-view-3d') as HTMLButtonElement;
-    const btnTop = this.root.querySelector('#btn-view-top') as HTMLButtonElement;
+    const btnHelp = this.root.querySelector('#btn-open-help') as HTMLButtonElement;
+    const btnZoomIn = this.root.querySelector('#btn-zoom-in') as HTMLButtonElement;
+    const btnZoomOut = this.root.querySelector('#btn-zoom-out') as HTMLButtonElement;
+    const btnHome = this.root.querySelector('#btn-go-home') as HTMLButtonElement;
+    const btnToggleView = this.root.querySelector('#btn-toggle-view') as HTMLButtonElement;
     const btnEmpire = this.root.querySelector('#btn-empire') as HTMLButtonElement;
     const btnBorders = this.root.querySelector('#btn-borders') as HTMLButtonElement;
     const btnGrid = this.root.querySelector('#btn-grid') as HTMLButtonElement;
     const btnFoliage = this.root.querySelector('#btn-foliage') as HTMLButtonElement;
     const btnLabels = this.root.querySelector('#btn-labels') as HTMLButtonElement;
     const btnReset = this.root.querySelector('#btn-reset') as HTMLButtonElement;
+
+    btnHelp.addEventListener('click', () => this.callbacks.onOpenHelp());
 
     btnModeGame.addEventListener('click', () => {
       this.setAppMode('game');
@@ -160,18 +175,18 @@ export class CivHud {
       this.callbacks.onAppModeChange('atlas');
     });
 
-    btn3d.addEventListener('click', () => {
-      this.viewMode = '3d';
-      btn3d.classList.add('active');
-      btnTop.classList.remove('active');
-      this.callbacks.onViewModeChange('3d');
-    });
+    btnZoomIn.addEventListener('click', () => this.callbacks.onZoomIn());
+    btnZoomOut.addEventListener('click', () => this.callbacks.onZoomOut());
+    btnHome.addEventListener('click', () => this.callbacks.onGoCapital());
 
-    btnTop.addEventListener('click', () => {
-      this.viewMode = 'topdown';
-      btnTop.classList.add('active');
-      btn3d.classList.remove('active');
-      this.callbacks.onViewModeChange('topdown');
+    btnToggleView.addEventListener('click', () => {
+      this.viewMode = this.viewMode === '3d' ? 'topdown' : '3d';
+      btnToggleView.classList.toggle('active', this.viewMode === 'topdown');
+      btnToggleView.innerHTML =
+        this.viewMode === 'topdown'
+          ? '📐<span>입체로</span>'
+          : '📐<span>위에서</span>';
+      this.callbacks.onViewModeChange(this.viewMode);
     });
 
     btnEmpire.addEventListener('click', () => {
@@ -205,11 +220,9 @@ export class CivHud {
     });
 
     btnReset.addEventListener('click', () => {
-      if (this.viewMode !== '3d') {
-        this.viewMode = '3d';
-        btn3d.classList.add('active');
-        btnTop.classList.remove('active');
-      }
+      this.viewMode = '3d';
+      btnToggleView.classList.remove('active');
+      btnToggleView.innerHTML = '📐<span>위에서</span>';
       this.callbacks.onResetCamera();
     });
   }
@@ -222,21 +235,30 @@ export class CivHud {
     btnModeAtlas.classList.toggle('active', mode === 'atlas');
     this.gameBarEl.classList.toggle('hidden', mode !== 'game');
     this.atlasToolsEl.classList.toggle('hidden', mode !== 'atlas');
+    if (mode !== 'game') {
+      this.missionBarEl.classList.add('hidden');
+    }
     this.renderTileCard();
   }
 
   public updateGameBar(
     state: SavedGameState | null,
     yields: TurnYieldInfo,
-    pokedex: PermanentPokedex
+    pokedex: PermanentPokedex,
+    opts: {
+      availableTechCount: number;
+      needsNextTurn: boolean;
+      missionHint: SmartMissionHint | null;
+    }
   ): void {
     if (!state) {
       this.gameBarEl.innerHTML = `
-        <button id="btn-open-start" class="game-btn game-btn--gold" type="button">🏰 게임 시작하기</button>
+        <button id="btn-open-start" class="game-btn game-btn--gold" type="button">🏰 새 탐험 시작하기</button>
       `;
       this.gameBarEl.querySelector('#btn-open-start')?.addEventListener('click', () => {
         this.callbacks.onOpenStartMenu();
       });
+      this.missionBarEl.classList.add('hidden');
       return;
     }
 
@@ -245,17 +267,22 @@ export class CivHud {
 
     this.gameBarEl.innerHTML = `
       <div class="res-pills">
-        <span class="res-pill res-turn" title="현재 턴">턴 <strong>${state.turn}</strong></span>
-        <span class="res-pill res-ep" title="개척력 (매 턴 +${yields.epPerTurn})">🌟 <strong>${state.ep}</strong> <small>+${yields.epPerTurn}</small></span>
-        <span class="res-pill res-gold" title="황금 (매 턴 +${yields.goldPerTurn})">🪙 <strong>${state.gold}</strong> <small>+${yields.goldPerTurn}</small></span>
-        <span class="res-pill res-star" title="지리 별 & 탐험가 칭호">${rank.emoji} <strong>${state.stars}</strong> <small>${rank.title}</small></span>
-        <span class="res-pill res-cities" title="정복한 시·군 수">🚩 <strong>${state.ownedCityIds.length}</strong>/${totalCities}</span>
+        <span class="res-pill res-turn">🗓️ <strong>${state.turn}턴</strong></span>
+        <span class="res-pill res-ep">⚡ 개척력 <strong>${state.ep}</strong> <small>+${yields.epPerTurn}</small></span>
+        <span class="res-pill res-gold">💰 황금 <strong>${state.gold}</strong> <small>+${yields.goldPerTurn}</small></span>
+        <span class="res-pill res-star">${rank.emoji} 별 <strong>${state.stars}</strong> <small>${rank.title}</small></span>
+        <span class="res-pill res-cities">🚩 내 땅 <strong>${state.ownedCityIds.length}</strong>/${totalCities}</span>
       </div>
       <div class="game-actions">
-        <button id="btn-next-turn" class="game-btn game-btn--gold" type="button">▶️ 다음 턴</button>
-        <button id="btn-open-tech" class="civ-btn" type="button">🔬 기술</button>
-        <button id="btn-open-dex" class="civ-btn" type="button">📖 도감 (${pokedex.discoveredCityIds.length})</button>
-        <button id="btn-open-menu" class="civ-btn" type="button">💾 메뉴</button>
+        <button id="btn-next-turn" class="game-btn game-btn--gold ${opts.needsNextTurn ? 'pulse-attention' : ''}" type="button">
+          ▶️ 다음 턴
+        </button>
+        <button id="btn-open-tech" class="civ-btn btn-with-badge" type="button">
+          🔬 기술 연구
+          ${opts.availableTechCount > 0 ? `<span class="notif-badge">${opts.availableTechCount}</span>` : ''}
+        </button>
+        <button id="btn-open-dex" class="civ-btn" type="button">📖 지리 도감 (${pokedex.discoveredCityIds.length})</button>
+        <button id="btn-open-menu" class="civ-btn" type="button">⚙️ 메뉴</button>
       </div>
     `;
 
@@ -271,6 +298,31 @@ export class CivHud {
     this.gameBarEl.querySelector('#btn-open-menu')?.addEventListener('click', () => {
       this.callbacks.onOpenStartMenu();
     });
+
+    // Update real-time Mission Guide Bar
+    if (this.appMode === 'game' && opts.missionHint) {
+      const m = opts.missionHint;
+      this.missionBarEl.classList.remove('hidden');
+      this.missionBarEl.innerHTML = `
+        <span class="mission-text"><strong>${m.emoji}</strong> ${m.text}</span>
+        ${
+          m.actionLabel
+            ? `<button id="btn-mission-action" class="mission-action-btn" type="button">${m.actionLabel}</button>`
+            : ''
+        }
+      `;
+      this.missionBarEl.querySelector('#btn-mission-action')?.addEventListener('click', () => {
+        if (m.actionType === 'fly_city' && m.targetCityId) {
+          this.callbacks.onSelectCityFromSearch(m.targetCityId);
+        } else if (m.actionType === 'next_turn') {
+          this.callbacks.onNextTurn();
+        } else if (m.actionType === 'open_tech') {
+          this.callbacks.onOpenTech();
+        }
+      });
+    } else {
+      this.missionBarEl.classList.add('hidden');
+    }
   }
 
   private bindSearch(): void {
@@ -368,11 +420,11 @@ export class CivHud {
     if (!tile) {
       this.tileCardEl.innerHTML = `
         <div class="inspector-empty">
-          <div class="civ-panel-heading">${this.appMode === 'game' ? '탐험 가이드' : '도시 · 타일 정보'}</div>
+          <div class="civ-panel-heading">🧭 탐험 도우미</div>
           <p>${
             this.appMode === 'game'
-              ? '청록색으로 빛나는 🧭 인접 도시를 클릭하면 지리 퀴즈를 풀고 반값(50% 할인)으로 영토를 넓힐 수 있어요!'
-              : '지도 위의 육각 타일에 마우스를 올리거나 도시 배너를 클릭하면 해당 시·군의 영토와 지리 정보를 확인할 수 있습니다.'
+              ? '파랗게 반짝이는 🧭 이웃 도시를 눌러 보세요! 지리 퀴즈를 맞히면 개척력 반값으로 내 땅이 돼요.'
+              : '지도 위의 땅이나 도시 이름표를 누르면 우리나라 여러 도시의 재미있는 이야기를 볼 수 있어요.'
           }</p>
         </div>
       `;
@@ -382,63 +434,67 @@ export class CivHud {
     const city = this.callbacks.resolveCity(tile.c);
     const vis = this.callbacks.resolveCityVisibility(tile.c);
 
-    // Hide secret details of fogged tiles in Game Mode
     if (this.appMode === 'game' && city && vis === 'fogged') {
       this.tileCardEl.innerHTML = `
         <div class="inspector-empty">
-          <div class="civ-panel-heading">🌫️ 미탐험 지역 (전장의 안개)</div>
-          <p>아직 탐험대가 도착하지 않은 곳이에요. 주변의 빛나는 인접 도시를 먼저 정복하면 안개가 걷히며 새로운 도시가 나타나요!</p>
+          <div class="civ-panel-heading">🌫️ 아직 안 가본 비밀 지역</div>
+          <p>구름 안개 속에 숨겨진 땅이에요! 가까운 이웃 도시부터 하나씩 정복하면 안개가 걷히며 새로운 도시가 나타나요.</p>
         </div>
       `;
       return;
     }
 
     const info = TERRAIN_CATALOG[tile.t];
-    const isPinned = !this.hoveredTile && this.selectedTile === tile;
     const elevText =
       tile.t === 'OCEAN' || tile.t === 'COAST'
-        ? `수심 ${Math.abs(tile.e)}m`
-        : `해발 ${tile.e.toLocaleString()}m`;
+        ? `바다 깊이 ${Math.abs(tile.e)}m`
+        : `땅 높이 ${tile.e.toLocaleString()}m`;
 
     let cityStripHtml = '';
+    let cityStoryHtml = '';
     let conquerActionHtml = '';
 
     if (city) {
       const trait = getCityTrait(city.id);
-      const summary = this.callbacks.resolveCityTerrainSummary(city.id);
-      const parts: string[] = [];
-      if (summary.MOUNTAIN > 0) parts.push(`산악 ${summary.MOUNTAIN}`);
-      if (summary.HILLS > 0) parts.push(`언덕 ${summary.HILLS}`);
-      if (summary.PLAINS > 0) parts.push(`평원 ${summary.PLAINS}`);
-      if (summary.GRASSLAND > 0) parts.push(`초원 ${summary.GRASSLAND}`);
-
       const titleLabel =
         city.province === city.name ? city.name : `${city.province} ${city.name}`;
-
       const showTraitSpoiler = this.appMode === 'atlas' || vis === 'owned';
+
+      const bonusBadge =
+        trait.bonusKind === 'ep'
+          ? `매 턴 ⚡개척력 +${trait.bonusAmount}`
+          : `매 턴 💰황금 +${trait.bonusAmount}`;
 
       cityStripHtml = `
         <div class="city-strip" style="border-left-color:${city.borderColor}">
           <div class="city-strip-top">
             <span class="city-strip-name">
-              <span>${showTraitSpoiler ? trait.emoji : vis === 'locked_sea' ? '⛵' : '🧭'}</span>
+              <span class="city-strip-emoji">${showTraitSpoiler ? trait.emoji : vis === 'locked_sea' ? '⛵' : '🧭'}</span>
               ${titleLabel}
             </span>
-            <span class="city-strip-count">영토 ${city.tileCount}타일</span>
+            <span class="city-strip-count">${city.tileCount}칸</span>
           </div>
           ${
             showTraitSpoiler
-              ? `<div class="city-trait-line">${trait.nickname} · ${trait.specialty}</div>`
-              : `<div class="city-trait-line">${vis === 'locked_sea' ? '항해 기술 연구 후 바다 건너 개척 가능' : '인접 개척 가능! 클릭해서 지리 퀴즈 도전'}</div>`
+              ? `<div class="city-trait-line">${trait.nickname}</div>
+                 <div class="city-strip-sub">✨ ${trait.specialty} · <strong class="bonus-inline">${bonusBadge}</strong></div>`
+              : `<div class="city-trait-line">${
+                  vis === 'locked_sea'
+                    ? '바다 건너 섬이에요! 항해 기술을 배우면 갈 수 있어요.'
+                    : '바로 도전할 수 있는 이웃 도시예요!'
+                }</div>`
           }
-          <div class="city-strip-sub">${parts.join(' · ')}</div>
         </div>
       `;
+
+      if (showTraitSpoiler) {
+        cityStoryHtml = `<p class="inspector-story">${trait.story}</p>`;
+      }
 
       if (this.appMode === 'game' && (vis === 'frontier' || vis === 'locked_sea')) {
         conquerActionHtml = `
           <button id="btn-inspector-conquer" class="game-btn game-btn--primary inspector-cta" type="button">
-            ${vis === 'locked_sea' ? '⛵ 바닷길 열기 안내' : `🧭 ${city.shortName} 지리 퀴즈로 개척하기!`}
+            ${vis === 'locked_sea' ? '⛵ 바닷길 여는 방법 보기' : `🧭 ${city.shortName} 지리 퀴즈 풀고 내 땅 만들기!`}
           </button>
         `;
       }
@@ -446,9 +502,9 @@ export class CivHud {
 
     const regionText = city
       ? tile.l
-        ? `${city.name} · <strong>${tile.l}</strong>`
-        : city.name
-      : `${getSeaName(tile)} 해역`;
+        ? `${city.shortName} · <strong>${tile.l}</strong>`
+        : city.shortName
+      : `${getSeaName(tile)} 바다`;
 
     this.tileCardEl.innerHTML = `
       ${cityStripHtml}
@@ -457,31 +513,15 @@ export class CivHud {
         <div class="inspector-titles">
           <div class="inspector-name">
             ${info.nameKo}
-            <span class="inspector-en">${info.nameEn}</span>
-            ${tile.cc === 1 ? '<span class="center-badge">도심</span>' : ''}
-            ${tile.f === 1 ? '<span class="feature-badge">숲</span>' : ''}
-            ${isPinned ? '<span class="pin-badge">고정됨</span>' : ''}
+            ${tile.cc === 1 ? '<span class="center-badge">🏛️ 중심 마을</span>' : ''}
+            ${tile.f === 1 ? '<span class="feature-badge">🌲 숲</span>' : ''}
           </div>
-          <div class="inspector-region">${regionText}</div>
+          <div class="inspector-region">${regionText} · ${elevText}</div>
         </div>
       </div>
 
-      <div class="inspector-metrics">
-        <div>
-          <span class="metric-label">고도/수심</span>
-          <span class="metric-value">${elevText}</span>
-        </div>
-        <div>
-          <span class="metric-label">헥사 좌표</span>
-          <span class="metric-value">(${tile.q}, ${tile.r})</span>
-        </div>
-        <div>
-          <span class="metric-label">위도 · 경도</span>
-          <span class="metric-value">${tile.lat.toFixed(2)}°N, ${tile.lng.toFixed(2)}°E</span>
-        </div>
-      </div>
-
-      ${conquerActionHtml || `<p class="inspector-desc">${info.description}</p>`}
+      ${cityStoryHtml || `<p class="inspector-desc">${info.description}</p>`}
+      ${conquerActionHtml}
     `;
 
     if (city && conquerActionHtml) {
