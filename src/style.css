@@ -2748,3 +2748,211 @@ body,
   font-weight: 600;
   margin-top: 6px;
 }
+
+
+/* ==========================================================================
+   Mobile Touch Reliability & Compact Responsive HUD (iOS Safari / Android)
+   ========================================================================== */
+
+button,
+.mode-pill,
+.civ-btn,
+.game-btn,
+.remote-btn,
+.city-banner,
+.quiz-option,
+.starter-pill,
+.starter-chip,
+.color-chip,
+.help-chip,
+.sound-toggle,
+.vs-general-card,
+.vs-target-btn,
+.inspector-photo-preview,
+.dex-card--clickable {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: rgba(255, 226, 153, 0.28);
+}
+
+.civ-topbar,
+.map-remote,
+.sound-popover {
+  touch-action: manipulation;
+}
+
+.modal-card,
+.civ-inspector {
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+@media (max-width: 960px) {
+  .civ-topbar {
+    top: max(6px, env(safe-area-inset-top));
+    left: 8px;
+    right: 8px;
+    padding: 7px 10px;
+    gap: 6px;
+    border-radius: 12px;
+  }
+
+  .civ-brand {
+    width: 100%;
+    gap: 8px;
+  }
+
+  .civ-brand > div {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .civ-emblem {
+    display: none;
+  }
+
+  .brand-title-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: nowrap;
+    width: 100%;
+  }
+
+  .civ-title {
+    font-size: 14.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-right: auto;
+  }
+
+  .help-chip,
+  .sound-chip {
+    font-size: 11px;
+    padding: 4px 8px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .mode-switch {
+    display: flex;
+    width: 100%;
+    margin-top: 5px;
+    padding: 2px;
+    gap: 3px;
+  }
+
+  .mode-pill {
+    flex: 1;
+    text-align: center;
+    white-space: nowrap;
+    font-size: 11px;
+    padding: 5px 6px;
+    line-height: 1.2;
+  }
+
+  .game-bar {
+    width: 100%;
+    gap: 5px 6px;
+    justify-content: flex-start;
+  }
+
+  .res-pills {
+    width: 100%;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
+  .res-pill {
+    font-size: 11px;
+    padding: 3px 7px;
+  }
+
+  .res-pill small {
+    font-size: 10px;
+  }
+
+  .res-star small {
+    display: none;
+  }
+
+  .game-actions {
+    width: 100%;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+
+  .game-actions .game-btn,
+  .game-actions .civ-btn {
+    font-size: 11.5px;
+    padding: 5px 9px;
+    min-height: 32px;
+  }
+
+  /* Dynamically sit right below topbar so zero buttons are ever covered */
+  .map-remote {
+    top: calc(var(--topbar-bottom, 172px) + 6px);
+    bottom: auto;
+    left: 8px;
+    transform: none;
+    flex-direction: row;
+    padding: 4px 6px;
+    gap: 5px;
+    z-index: 25;
+  }
+
+  .remote-btn {
+    width: 36px;
+    height: 34px;
+    font-size: 13px;
+  }
+
+  /* Anchor sound popover to the right edge so it stays 100% inside mobile viewport */
+  .sound-popover {
+    left: auto;
+    right: 0;
+    width: min(266px, calc(100vw - 24px));
+    z-index: 45;
+  }
+
+  /* Compact bottom inspector leaving ample interactive 3D map space */
+  .civ-inspector {
+    left: 8px;
+    right: 8px;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    width: auto;
+    padding: 10px 12px;
+    max-height: 27dvh;
+    overflow-y: auto;
+    z-index: 20;
+  }
+
+  .inspector-photo-preview {
+    height: 76px;
+    margin-top: 6px;
+  }
+
+  .inspector-story {
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  .modal-overlay {
+    padding: 10px;
+    touch-action: pan-y;
+  }
+
+  .modal-card {
+    max-height: calc(100dvh - 20px);
+    padding: 14px 14px;
+  }
+
+  .modal-title {
+    font-size: 17px;
+  }
+
+  #toast-container {
+    top: var(--toast-top, 180px);
+    max-width: calc(100vw - 24px);
+  }
+}

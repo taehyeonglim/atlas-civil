@@ -91,6 +91,8 @@ export class HexMapScene {
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2(-99, -99);
   private pointerDownPos = { x: 0, y: 0 };
+  private activePointers = new Set<number>();
+  private wasMultiTouch = false;
 
   private landMesh: THREE.InstancedMesh | null = null;
   private waterMesh: THREE.InstancedMesh | null = null;
@@ -1123,6 +1125,7 @@ export class HexMapScene {
     this.canvas.addEventListener('pointermove', this.onPointerMove);
     this.canvas.addEventListener('pointerdown', this.onPointerDown);
     this.canvas.addEventListener('pointerup', this.onPointerUp);
+    this.canvas.addEventListener('pointercancel', this.onPointerCancel);
     this.canvas.addEventListener('pointerleave', this.onPointerLeave);
     this.canvas.addEventListener('touchstart', this.onTouchStart, { passive: true });
     this.canvas.addEventListener('contextmenu', this.onContextMenu);
@@ -1236,6 +1239,8 @@ export class HexMapScene {
   }
 
   private onPointerMove = (e: PointerEvent): void => {
+    // Skip hover raycasting on touch pointers so sticky hover never blocks taps on mobile
+    if (e.pointerType === 'touch') return;
     this.updatePointer(e);
     const tile = this.pickTile();
     if (tile !== this.hoveredTile) {
@@ -1249,15 +1254,27 @@ export class HexMapScene {
   };
 
   private onPointerDown = (e: PointerEvent): void => {
-    this.pointerDownPos = { x: e.clientX, y: e.clientY };
+    this.activePointers.add(e.pointerId);
+    if (this.activePointers.size > 1) {
+      this.wasMultiTouch = true;
+    } else {
+      this.wasMultiTouch = false;
+      this.pointerDownPos = { x: e.clientX, y: e.clientY };
+    }
     this.cameraLerp = null;
   };
 
   private onPointerUp = (e: PointerEvent): void => {
-    if (e.button !== 0) return;
+    this.activePointers.delete(e.pointerId);
+    if (this.wasMultiTouch) {
+      if (this.activePointers.size === 0) this.wasMultiTouch = false;
+      return;
+    }
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     const dx = e.clientX - this.pointerDownPos.x;
     const dy = e.clientY - this.pointerDownPos.y;
-    if (Math.hypot(dx, dy) > 6) return;
+    const maxTapMove = e.pointerType === 'touch' ? 16 : 6;
+    if (Math.hypot(dx, dy) > maxTapMove) return;
 
     this.updatePointer(e);
     const tile = this.pickTile();
@@ -1265,6 +1282,11 @@ export class HexMapScene {
     this.positionRing(this.selectedRing, tile);
     this.updateActiveCityHighlight(tile?.c ?? null);
     this.callbacks.onSelectTile(tile);
+  };
+
+  private onPointerCancel = (e: PointerEvent): void => {
+    this.activePointers.delete(e.pointerId);
+    if (this.activePointers.size === 0) this.wasMultiTouch = false;
   };
 
   private onPointerLeave = (): void => {
@@ -1297,7 +1319,16 @@ export class HexMapScene {
     const maxTier = camDist > 76 ? 1 : camDist > 42 ? 2 : 3;
     const activeCityId = this.hoveredTile?.c ?? this.selectedTile?.c ?? null;
     const isGame = this.gameVisual?.appMode === 'game' || this.gameVisual?.appMode === 'vs';
-    const topSafeY = width < 960 ? 132 : 84;
+    const cssTopbarBottom = parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue('--topbar-bottom')
+    );
+    const topSafeY =
+      Number.isFinite(cssTopbarBottom) && cssTopbarBottom > 40
+        ? cssTopbarBottom + (width < 960 ? 52 : 12)
+        : width < 960
+          ? 210
+          : 84;
+    const bottomSafeY = width < 960 ? height - Math.min(220, height * 0.3) : height - 16;
     const closeZoomOffset = camDist < 28 ? 0.55 : 0.85;
 
     const placed: Array<[number, number, number, number]> = [];
@@ -1375,7 +1406,7 @@ export class HexMapScene {
       const hw = banner.approxW * 0.5 + 4;
       const hh = 13;
 
-      if (!isActive && sy - hh * 2 < topSafeY) {
+      if (!isActive && (sy - hh * 2 < topSafeY || sy > bottomSafeY)) {
         banner.el.style.display = 'none';
         continue;
       }

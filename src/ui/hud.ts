@@ -468,7 +468,9 @@ export class CivHud {
       const topBottom = Math.ceil(topbar.getBoundingClientRect().bottom);
       document.documentElement.style.setProperty('--topbar-bottom', `${topBottom}px`);
 
-      const missionHidden = this.missionBarEl.classList.contains('hidden');
+      const missionHidden =
+        this.missionBarEl.classList.contains('hidden') ||
+        this.missionBarEl.getBoundingClientRect().height < 2;
       const missionBottom = missionHidden
         ? topBottom
         : Math.ceil(this.missionBarEl.getBoundingClientRect().bottom);
@@ -584,6 +586,10 @@ export class CivHud {
         popover.classList.add('hidden');
         btn.setAttribute('aria-expanded', 'false');
       }
+    });
+
+    popover.addEventListener('click', (e) => {
+      e.stopPropagation();
     });
 
     document.addEventListener('click', (e) => {
