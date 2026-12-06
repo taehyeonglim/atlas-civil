@@ -1,4 +1,5 @@
 import { soundEngine } from '../audio/soundEngine';
+import { FALLBACK_MEDIA_URL, getCityMedia, getPrimaryCityPhoto } from '../data/cityMedia';
 import { getCityTrait } from '../data/cityTraits';
 import { CityVisibility, SmartMissionHint, TurnYieldInfo } from '../game/gameState';
 import { PermanentPokedex, SavedGameState } from '../game/saveManager';
@@ -23,6 +24,7 @@ export interface HudCallbacks {
   onOpenStartMenu: () => void;
   onOpenHelp: () => void;
   onRequestConquerCity: (cityId: string) => void;
+  onOpenCityShowcase: (cityId: string) => void;
   onViewModeChange: (mode: ViewMode) => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
@@ -629,7 +631,19 @@ export class CivHud {
       `;
 
       if (showTraitSpoiler) {
-        cityStoryHtml = `<p class="inspector-story">${trait.story}</p>`;
+        const photo = getPrimaryCityPhoto(city.id);
+        const photoCount = getCityMedia(city.id).length;
+        cityStoryHtml = `
+          ${
+            photo
+              ? `<button id="btn-inspector-photo" class="inspector-photo-preview" type="button" title="클릭해서 도시 사진관 크게 보기">
+                   <img src="${photo.url}" alt="${photo.title}" onerror="this.onerror=null;this.src='${FALLBACK_MEDIA_URL}'" />
+                   <span class="inspector-photo-badge">🖼️ 사진 ${photoCount}장 크게 보기</span>
+                 </button>`
+              : ''
+          }
+          <p class="inspector-story">${trait.story}</p>
+        `;
       }
 
       if (this.appMode === 'game' && (vis === 'frontier' || vis === 'locked_sea')) {
@@ -670,6 +684,13 @@ export class CivHud {
         .querySelector('#btn-inspector-conquer')
         ?.addEventListener('click', () => {
           this.callbacks.onRequestConquerCity(city.id);
+        });
+    }
+    if (city) {
+      this.tileCardEl
+        .querySelector('#btn-inspector-photo')
+        ?.addEventListener('click', () => {
+          this.callbacks.onOpenCityShowcase(city.id);
         });
     }
   }

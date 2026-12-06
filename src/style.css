@@ -2002,3 +2002,337 @@ body,
   text-align: center;
   margin-top: 2px;
 }
+
+
+/* =========================================================
+   Photo-First City Showcase Modal & Photo Pokedex
+   ========================================================= */
+
+.inspector-photo-preview {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 112px;
+  margin-top: 10px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1.5px solid rgba(210, 174, 102, 0.55);
+  background: #0a1826;
+  cursor: pointer;
+  padding: 0;
+}
+
+.inspector-photo-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.25s ease;
+}
+
+.inspector-photo-preview:hover img {
+  transform: scale(1.05);
+}
+
+.inspector-photo-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(10, 22, 36, 0.88);
+  border: 1px solid #ffe299;
+  color: #fff6d6;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.showcase-header {
+  margin-bottom: 12px;
+}
+
+.showcase-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.showcase-emoji {
+  font-size: 34px;
+  line-height: 1;
+}
+
+.photo-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #091522;
+  border: 1.5px solid rgba(210, 174, 102, 0.6);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+.photo-hero {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.photo-overlay-top {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  pointer-events: none;
+}
+
+.photo-tag,
+.photo-counter {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(9, 20, 32, 0.84);
+  border: 1px solid rgba(255, 226, 153, 0.65);
+  color: #fff8e2;
+  font-size: 13px;
+  font-weight: 700;
+  backdrop-filter: blur(6px);
+}
+
+.photo-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 226, 153, 0.8);
+  background: rgba(10, 22, 36, 0.8);
+  color: #fff8e2;
+  font-size: 16px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.photo-nav:hover {
+  background: rgba(210, 174, 102, 0.45);
+  transform: translateY(-50%) scale(1.08);
+}
+
+.photo-nav--prev {
+  left: 12px;
+}
+
+.photo-nav--next {
+  right: 12px;
+}
+
+.photo-caption-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 26px 16px 12px;
+  background: linear-gradient(180deg, rgba(8, 18, 28, 0) 0%, rgba(8, 18, 28, 0.9) 65%);
+  color: #f8f4e8;
+  font-size: 14px;
+  font-weight: 700;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
+.photo-filmstrip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.film-thumb {
+  position: relative;
+  height: 66px;
+  border-radius: 9px;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  background: #0a1724;
+  padding: 0;
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity 0.14s ease, border-color 0.14s ease;
+}
+
+.film-thumb.active,
+.film-thumb:hover {
+  opacity: 1;
+  border-color: #ffe299;
+}
+
+.film-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.film-thumb span {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 2px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(8, 18, 28, 0.76);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.showcase-nickname {
+  margin-top: 14px;
+  font-family: 'Jua', 'Noto Sans KR', sans-serif;
+  font-size: 19px;
+  color: #ffe599;
+}
+
+.showcase-story {
+  margin-top: 5px;
+  font-size: 14px;
+  line-height: 1.62;
+  color: #e5eff8;
+}
+
+.showcase-infographic {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.info-tile {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(14, 30, 48, 0.88);
+  border: 1px solid rgba(210, 174, 102, 0.3);
+}
+
+.info-tile-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--civ-gold);
+  margin-bottom: 6px;
+}
+
+.spec-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.spec-chip {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(66, 165, 245, 0.2);
+  border: 1px solid rgba(130, 210, 255, 0.45);
+  color: #def4ff;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.terrain-bar {
+  display: flex;
+  height: 11px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.tbar-mtn {
+  background: #8a9085;
+}
+
+.tbar-hill {
+  background: #a5a852;
+}
+
+.tbar-flat {
+  background: #6db34a;
+}
+
+.terrain-bar-legend {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--civ-muted);
+}
+
+.info-bonus-val {
+  font-size: 15px;
+  font-weight: 900;
+  color: #8df5c4;
+}
+
+.photo-credit {
+  margin-top: 12px;
+  font-size: 11px;
+  color: #93a7ba;
+}
+
+.photo-credit a {
+  color: #9cd6ff;
+  text-decoration: underline;
+}
+
+.showcase-city-nav {
+  display: flex;
+  gap: 6px;
+}
+
+/* Photo Pokedex Cards */
+.dex-card--clickable {
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.dex-card--clickable:hover {
+  transform: translateY(-2px);
+  border-color: #ffe299;
+}
+
+.dex-thumb-wrap {
+  position: relative;
+  width: 100%;
+  height: 108px;
+  border-radius: 8px;
+  overflow: hidden;
+  margin-bottom: 8px;
+  background: #081420;
+}
+
+.dex-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.dex-thumb-badge {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(9, 20, 32, 0.84);
+  border: 1px solid rgba(255, 226, 153, 0.65);
+  color: #fff8e2;
+  font-size: 11px;
+  font-weight: 700;
+}

@@ -1,4 +1,5 @@
 import { soundEngine } from '../audio/soundEngine';
+import { FALLBACK_MEDIA_URL, getCityMedia, getPrimaryCityPhoto } from '../data/cityMedia';
 import { getCityTrait } from '../data/cityTraits';
 import { ConquestOutcome, GameEngine } from '../game/gameState';
 import { generateCityQuiz } from '../game/quizEngine';
@@ -9,13 +10,14 @@ import {
   TECH_TREE,
   TechId,
 } from '../game/seaRoutes';
-import { CityMeta } from '../types';
+import { CityMeta, TerrainType } from '../types';
 
 export interface ModalCallbacks {
   onStartOrResume: (capitalId: string) => void;
   onGameStateChanged: () => void;
   onConquestComplete: (outcome: ConquestOutcome) => void;
   onFlyToCity: (cityId: string) => void;
+  resolveCityTerrainSummary: (cityId: string) => Record<TerrainType, number>;
 }
 
 export class GameModals {
@@ -701,9 +703,18 @@ export class GameModals {
                   `;
                 }
                 return `
-                  <div class="dex-card">
+                  <div class="dex-card dex-card--clickable" data-showcase="${c.id}">
+                    <div class="dex-thumb-wrap">
+                      <img
+                        class="dex-thumb"
+                        src="${getPrimaryCityPhoto(c.id)?.url || FALLBACK_MEDIA_URL}"
+                        alt="${c.name}"
+                        loading="lazy"
+                        onerror="this.onerror=null;this.src='${FALLBACK_MEDIA_URL}'"
+                      />
+                      <span class="dex-thumb-badge">${tr.emoji} ${getCityMedia(c.id).length}장</span>
+                    </div>
                     <div class="dex-card-head">
-                      <span class="dex-emoji">${tr.emoji}</span>
                       <div>
                         <div class="dex-name">${c.name}</div>
                         <div class="dex-prov">${c.province}</div>
@@ -712,7 +723,6 @@ export class GameModals {
                     </div>
                     <div class="dex-nick">${tr.nickname}</div>
                     <div class="dex-spec">✨ ${tr.specialty}</div>
-                    <p class="dex-story">${tr.story}</p>
                   </div>
                 `;
               })
@@ -730,7 +740,8 @@ export class GameModals {
         });
       });
       this.overlay.querySelectorAll('[data-fly]').forEach((btn) => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
           const cid = (btn as HTMLElement).dataset.fly;
           if (cid) {
             this.close();
@@ -738,8 +749,242 @@ export class GameModals {
           }
         });
       });
+      this.overlay.querySelectorAll('[data-showcase]').forEach((card) => {
+        card.addEventListener('click', () => {
+          const cid = (card as HTMLElement).dataset.showcase;
+          const city = cid ? this.engine.cityMap.get(cid) : undefined;
+          if (city) {
+            this.openCityShowcaseModal(city);
+          }
+        });
+      });
     };
 
     mount();
+  }
+
+  /**
+   * Photo-first City Showcase Modal ('도시 사진관') shown when re-clicking
+   * a conquered city, opening from the bottom-right city card, or clicking a Pokedex card.
+   */
+  public openCityShowcaseModal(city: CityMeta, navPoolIds?: string[]): void {
+    this.clearKeyHandler();
+    soundEngine.setDucked(true);
+    soundEngine.playModalOpen();
+
+    const trait = getCityTrait(city.id);
+    const mediaList = getCityMedia(city.id);
+    const items =
+      mediaList.length > 0
+        ? mediaList
+        : [
+            {
+              url: FALLBACK_MEDIA_URL,
+              title: `${city.name} 풍경`,
+              caption: trait.story,
+              credit: 'Atlas Civil Educational Illustration',
+              license: 'AI 교육 일러스트',
+            },
+          ];
+
+    const summary = this.callbacks.resolveCityTerrainSummary(city.id);
+    const totalLand = Math.max(
+      1,
+      summary.MOUNTAIN + summary.HILLS + summary.PLAINS + summary.GRASSLAND
+    );
+    const pctMtn = Math.round((summary.MOUNTAIN / totalLand) * 100);
+    const pctHill = Math.round((summary.HILLS / totalLand) * 100);
+    const pctFlat = Math.max(0, 100 - pctMtn - pctHill);
+
+    const specTags = trait.specialty
+      .split('·')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const bonusText =
+      trait.bonusKind === 'ep'
+        ? `⚡ 개척력 +${trait.bonusAmount} / 턴`
+        : `💰 황금 +${trait.bonusAmount} / 턴`;
+
+    const pool =
+      navPoolIds && navPoolIds.length > 1
+        ? navPoolIds
+        : this.engine.getState()?.ownedCityIds || this.engine.cities.map((c) => c.id);
+    const curPoolIdx = pool.indexOf(city.id);
+    const hasNav = pool.length > 1 && curPoolIdx >= 0;
+    const prevCityId = hasNav ? pool[(curPoolIdx - 1 + pool.length) % pool.length] : null;
+    const nextCityId = hasNav ? pool[(curPoolIdx + 1) % pool.length] : null;
+    const prevCity = prevCityId ? this.engine.cityMap.get(prevCityId) : null;
+    const nextCity = nextCityId ? this.engine.cityMap.get(nextCityId) : null;
+
+    const fullTitle =
+      city.province === city.name ? city.name : `${city.province} ${city.name}`;
+
+    let activeIdx = 0;
+
+    const render = () => {
+      const cur = items[activeIdx];
+      this.overlay.innerHTML = `
+        <div class="modal-card modal-card--wide showcase-modal">
+          <div class="modal-header showcase-header">
+            <div class="showcase-title-group">
+              <span class="showcase-emoji">${trait.emoji}</span>
+              <div>
+                <div class="modal-kicker">🖼️ 도시 사진관 · ${city.province}</div>
+                <h2 class="modal-title">${fullTitle}</h2>
+              </div>
+            </div>
+            <button class="modal-close" type="button" aria-label="닫기">✕</button>
+          </div>
+
+          <div class="photo-stage">
+            <img
+              id="showcase-hero-img"
+              class="photo-hero"
+              src="${cur.url}"
+              alt="${cur.title}"
+              onerror="this.onerror=null;this.src='${FALLBACK_MEDIA_URL}'"
+            />
+            <div class="photo-overlay-top">
+              <span class="photo-tag">📸 ${cur.title}</span>
+              <span class="photo-counter">${activeIdx + 1} / ${items.length}</span>
+            </div>
+            ${
+              items.length > 1
+                ? `
+              <button id="btn-photo-prev" class="photo-nav photo-nav--prev" type="button" aria-label="이전 사진">◀</button>
+              <button id="btn-photo-next" class="photo-nav photo-nav--next" type="button" aria-label="다음 사진">▶</button>
+            `
+                : ''
+            }
+            <div class="photo-caption-bar">${cur.caption}</div>
+          </div>
+
+          ${
+            items.length > 1
+              ? `
+            <div class="photo-filmstrip">
+              ${items
+                .map(
+                  (it, i) => `
+                <button type="button" class="film-thumb ${i === activeIdx ? 'active' : ''}" data-photo-idx="${i}">
+                  <img src="${it.url}" alt="${it.title}" onerror="this.onerror=null;this.src='${FALLBACK_MEDIA_URL}'" />
+                  <span>${it.title}</span>
+                </button>
+              `
+                )
+                .join('')}
+            </div>
+          `
+              : ''
+          }
+
+          <div class="showcase-nickname">✨ "${trait.nickname}"</div>
+          <p class="showcase-story">${trait.story}</p>
+
+          <div class="showcase-infographic">
+            <div class="info-tile">
+              <div class="info-tile-label">🎁 대표 자랑거리</div>
+              <div class="spec-chip-list">
+                ${specTags.map((t) => `<span class="spec-chip">#${t}</span>`).join('')}
+              </div>
+            </div>
+            <div class="info-tile">
+              <div class="info-tile-label">⛰️ 땅의 생김새 (${city.tileCount}칸)</div>
+              <div class="terrain-bar" title="높은 산 ${pctMtn}% · 언덕 ${pctHill}% · 들판 ${pctFlat}%">
+                ${pctMtn > 0 ? `<span class="tbar-mtn" style="width:${pctMtn}%"></span>` : ''}
+                ${pctHill > 0 ? `<span class="tbar-hill" style="width:${pctHill}%"></span>` : ''}
+                ${pctFlat > 0 ? `<span class="tbar-flat" style="width:${pctFlat}%"></span>` : ''}
+              </div>
+              <div class="terrain-bar-legend">
+                <span>산 ${pctMtn}%</span>
+                <span>언덕 ${pctHill}%</span>
+                <span>들판 ${pctFlat}%</span>
+              </div>
+            </div>
+            <div class="info-tile">
+              <div class="info-tile-label">🌟 내 도시 보너스</div>
+              <div class="info-bonus-val">${bonusText}</div>
+            </div>
+          </div>
+
+          <div class="photo-credit">
+            📷 출처: ${cur.credit} (${cur.license})
+            ${
+              cur.sourceUrl
+                ? ` · <a href="${cur.sourceUrl}" target="_blank" rel="noopener noreferrer">원본 정보 보기</a>`
+                : ''
+            }
+          </div>
+
+          <div class="modal-footer modal-footer--split">
+            <div class="showcase-city-nav">
+              ${
+                prevCity
+                  ? `<button id="btn-prev-city" class="civ-btn" type="button">◀ ${prevCity.shortName}</button>`
+                  : ''
+              }
+              ${
+                nextCity
+                  ? `<button id="btn-next-city" class="civ-btn" type="button">${nextCity.shortName} ▶</button>`
+                  : ''
+              }
+            </div>
+            <button id="btn-showcase-close" class="game-btn game-btn--primary" type="button">🗺️ 지도로 돌아가기</button>
+          </div>
+        </div>
+      `;
+
+      this.overlay.classList.remove('hidden');
+      this.overlay.querySelector('.modal-close')?.addEventListener('click', () => this.close());
+      this.overlay.querySelector('#btn-showcase-close')?.addEventListener('click', () => this.close());
+
+      this.overlay.querySelector('#btn-photo-prev')?.addEventListener('click', () => {
+        soundEngine.playClick();
+        activeIdx = (activeIdx - 1 + items.length) % items.length;
+        render();
+      });
+      this.overlay.querySelector('#btn-photo-next')?.addEventListener('click', () => {
+        soundEngine.playClick();
+        activeIdx = (activeIdx + 1) % items.length;
+        render();
+      });
+      this.overlay.querySelectorAll('[data-photo-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          soundEngine.playClick();
+          activeIdx = Number((btn as HTMLElement).dataset.photoIdx);
+          render();
+        });
+      });
+
+      this.overlay.querySelector('#btn-prev-city')?.addEventListener('click', () => {
+        if (prevCity) {
+          this.callbacks.onFlyToCity(prevCity.id);
+          this.openCityShowcaseModal(prevCity, pool);
+        }
+      });
+      this.overlay.querySelector('#btn-next-city')?.addEventListener('click', () => {
+        if (nextCity) {
+          this.callbacks.onFlyToCity(nextCity.id);
+          this.openCityShowcaseModal(nextCity, pool);
+        }
+      });
+    };
+
+    render();
+
+    this.activeKeyHandler = (e: KeyboardEvent) => {
+      if (items.length <= 1) return;
+      if (e.key === 'ArrowLeft') {
+        soundEngine.playClick();
+        activeIdx = (activeIdx - 1 + items.length) % items.length;
+        render();
+      } else if (e.key === 'ArrowRight') {
+        soundEngine.playClick();
+        activeIdx = (activeIdx + 1) % items.length;
+        render();
+      }
+    };
+    window.addEventListener('keydown', this.activeKeyHandler);
   }
 }

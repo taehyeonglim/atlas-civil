@@ -1,5 +1,6 @@
 import './style.css';
 import { soundEngine } from './audio/soundEngine';
+import { loadCityMedia } from './data/cityMedia';
 import { getCityTrait } from './data/cityTraits';
 import { ConquestOutcome, GameEngine } from './game/gameState';
 import { HexMapScene } from './scene/HexMapScene';
@@ -41,9 +42,20 @@ async function bootstrap(): Promise<void> {
     });
   };
 
+  const openShowcaseById = (cityId: string) => {
+    const city = engine?.cityMap.get(cityId);
+    if (!city) return;
+    const navPool =
+      appMode === 'game' && engine.getState()
+        ? engine.getState()!.ownedCityIds
+        : engine.cities.map((c) => c.id);
+    modals.openCityShowcaseModal(city, navPool);
+  };
+
   const handleCityAction = (cityId: string) => {
     if (appMode === 'atlas' || !engine.getState()) {
       scene.flyToCity(cityId);
+      openShowcaseById(cityId);
       return;
     }
     const vis = engine.getCityVisibilityMap().get(cityId);
@@ -54,6 +66,7 @@ async function bootstrap(): Promise<void> {
       modals.openConquestModal(city);
     } else if (vis === 'owned') {
       scene.flyToCity(cityId);
+      openShowcaseById(cityId);
     }
   };
 
@@ -113,6 +126,7 @@ async function bootstrap(): Promise<void> {
     },
     onOpenHelp: () => modals.openHelpModal(),
     onRequestConquerCity: (cityId) => handleCityAction(cityId),
+    onOpenCityShowcase: (cityId) => openShowcaseById(cityId),
     onViewModeChange: (mode) => {
       soundEngine.playClick();
       scene.setViewMode(mode);
@@ -165,6 +179,8 @@ async function bootstrap(): Promise<void> {
       cityId && engine ? engine.getCityVisibilityMap().get(cityId) ?? 'fogged' : 'owned',
   });
 
+  let lastSelectedOwnedCityId: string | null = null;
+
   scene = new HexMapScene(canvas, labelLayer, {
     onHoverTile: (tile) => {
       hud.setHoveredTile(tile);
@@ -172,12 +188,26 @@ async function bootstrap(): Promise<void> {
     },
     onSelectTile: (tile) => {
       hud.setSelectedTile(tile);
-      if (appMode === 'game' && tile?.c && engine?.getState()) {
+      if (!tile?.c || !engine) {
+        lastSelectedOwnedCityId = null;
+        return;
+      }
+
+      if (appMode === 'game' && engine.getState()) {
         const vis = engine.getCityVisibilityMap().get(tile.c);
         if (vis === 'frontier' || vis === 'locked_sea') {
+          lastSelectedOwnedCityId = null;
           const city = engine.cityMap.get(tile.c);
           if (city) modals.openConquestModal(city);
+        } else if (vis === 'owned') {
+          // Clicking an owned city's center hex OR re-clicking the same owned city opens its photo showcase
+          if (tile.cc === 1 || lastSelectedOwnedCityId === tile.c) {
+            openShowcaseById(tile.c);
+          }
+          lastSelectedOwnedCityId = tile.c;
         }
+      } else if (appMode === 'atlas' && tile.cc === 1) {
+        openShowcaseById(tile.c);
       }
     },
     onCityBannerClick: (cityId) => handleCityAction(cityId),
@@ -191,7 +221,10 @@ async function bootstrap(): Promise<void> {
     });
 
   try {
-    const res = await fetch('./data/korea-hex-map.json');
+    const [res] = await Promise.all([
+      fetch('./data/korea-hex-map.json'),
+      loadCityMedia(),
+    ]);
     if (!res.ok) {
       throw new Error(`Failed to load map data: HTTP ${res.status}`);
     }
@@ -210,6 +243,7 @@ async function bootstrap(): Promise<void> {
       onGameStateChanged: () => syncAll(),
       onConquestComplete: (outcome) => handleConquestComplete(outcome),
       onFlyToCity: (cityId) => scene.flyToCity(cityId, 32),
+      resolveCityTerrainSummary: (cityId) => scene.getCityTerrainSummary(cityId),
     });
 
     syncAll();
