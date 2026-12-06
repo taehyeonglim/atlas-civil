@@ -41,6 +41,7 @@ export interface GameVisualState {
   aiGeneralEmoji?: string;
   treasureCityIds?: string[];
   fortifiedCityIds?: Record<string, number>;
+  aiFortifiedCityIds?: Record<string, number>;
   telegraphedCityId?: string | null;
 }
 
@@ -701,6 +702,7 @@ export class HexMapScene {
 
     const treasureSet = new Set(visual.treasureCityIds || []);
     const fortMap = visual.fortifiedCityIds || {};
+    const aiFortMap = visual.aiFortifiedCityIds || {};
     const teleId = visual.telegraphedCityId || null;
 
     for (const b of this.cityBanners) {
@@ -738,14 +740,18 @@ export class HexMapScene {
         b.el.innerHTML = `<span class="city-emoji">${prefix}</span><span class="city-name">${b.city.shortName}</span>`;
       } else if (vis === 'ai_frontier') {
         const isAiCap = b.city.id === visual.aiCapitalId;
+        const isAiFort = (aiFortMap[b.city.id] ?? 0) > 0;
         b.el.classList.add('city-banner--ai-frontier');
         if (isAiCap) b.el.classList.add('city-banner--ai-capital');
-        b.el.innerHTML = `<span class="city-emoji">${isAiCap ? '🏴⚔️' : '⚔️'}</span><span class="city-name">${b.city.shortName}</span>`;
+        if (isAiFort) b.el.classList.add('city-banner--fortified');
+        b.el.innerHTML = `<span class="city-emoji">${isAiCap ? '🏴⚔️' : isAiFort ? '🛡️⚔️' : '⚔️'}</span><span class="city-name">${b.city.shortName}</span>`;
       } else if (vis === 'ai_owned') {
         const isAiCap = b.city.id === visual.aiCapitalId;
+        const isAiFort = (aiFortMap[b.city.id] ?? 0) > 0;
         b.el.classList.add('city-banner--ai-owned');
         if (isAiCap) b.el.classList.add('city-banner--ai-capital');
-        b.el.innerHTML = `<span class="city-emoji">${isAiCap ? `${visual.aiGeneralEmoji || '🏴'}` : '🚩'}</span><span class="city-name">${b.city.shortName}</span>`;
+        if (isAiFort) b.el.classList.add('city-banner--fortified');
+        b.el.innerHTML = `<span class="city-emoji">${isAiCap ? `${visual.aiGeneralEmoji || '🏴'}` : isAiFort ? '🛡️' : '🚩'}</span><span class="city-name">${b.city.shortName}</span>`;
       } else if (vis === 'frontier') {
         b.el.classList.add('city-banner--frontier');
         if (isTreasure) b.el.classList.add('city-banner--treasure');

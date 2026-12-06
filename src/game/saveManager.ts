@@ -4,7 +4,7 @@ const GAME_SAVE_KEY = 'atlas_civil_game_v1';
 const VS_SAVE_KEY = 'atlas_civil_vs_v1';
 const DEX_SAVE_KEY = 'atlas_civil_dex_v1';
 
-export type VsDifficulty = 'turtle' | 'tiger' | 'eagle';
+export type VsDifficulty = 'turtle' | 'tiger' | 'eagle' | 'dragon';
 
 export interface SavedVsState {
   version: 1;
@@ -33,6 +33,7 @@ export interface SavedVsState {
   // v2.0 gameplay upgrades (optional for backward compatibility with existing saves)
   treasureCityIds?: string[];
   fortifiedCities?: Record<string, number>;
+  aiFortifiedCities?: Record<string, number>;
   aiFrozenTurns?: number;
   freezeCooldown?: number;
   telegraphedTargetId?: string | null;

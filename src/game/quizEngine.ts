@@ -23,81 +23,110 @@ function shuffle<T>(arr: T[]): T[] {
   return out;
 }
 
+function maskCityName(text: string, city: CityMeta): string {
+  const stems = new Set<string>([city.shortName, city.name]);
+  const stripped = city.name.replace(/(특별자치도|특별자치시|특별시|광역시|시|군)$/, '');
+  if (stripped.length >= 2) stems.add(stripped);
+  let out = text;
+  for (const s of stems) {
+    if (s.length >= 2) {
+      out = out.split(s).join('〇〇');
+    }
+  }
+  return out;
+}
+
 /**
- * Generates an elementary-friendly 3-choice geography quiz for the target city
- * using curated specialty/landmark traits and distractors from other provinces.
+ * Generates a geography quiz for the target city.
+ * - Default (Solo / Easy): 3 choices from different provinces.
+ * - hardMode (VS Normal/Hard/Legend): 4 choices, includes a same-province distractor,
+ *   and masks the city's own name inside option labels/sublabels so players must truly know the geography!
  */
-export function generateCityQuiz(city: CityMeta, allCities: CityMeta[]): CityQuiz {
+export function generateCityQuiz(
+  city: CityMeta,
+  allCities: CityMeta[],
+  opts?: { hardMode?: boolean }
+): CityQuiz {
+  const hardMode = Boolean(opts?.hardMode);
+  const choiceCount = hardMode ? 4 : 3;
+  const distractorCount = choiceCount - 1;
   const trait = getCityTrait(city.id);
 
-  // Pick 2 clearly distinct distractor cities from different provinces
+  // In hard mode, include 1 distractor from the SAME province (if available) to raise challenge!
+  const sameProvCities = allCities.filter(
+    (c) => c.id !== city.id && c.province === city.province
+  );
   const otherProvCities = allCities.filter(
     (c) => c.id !== city.id && c.province !== city.province
   );
-  const distractors = shuffle(otherProvCities).slice(0, 2);
+  const distractors: CityMeta[] = [];
+  if (hardMode && sameProvCities.length > 0) {
+    distractors.push(shuffle(sameProvCities)[0]);
+  }
+  const restNeeded = distractorCount - distractors.length;
+  distractors.push(...shuffle(otherProvCities).slice(0, restNeeded));
 
   const cityTitle =
     city.province === city.name ? city.name : `${city.province} ${city.name}`;
 
-  const askProvince = Math.random() < 0.25 && city.province !== city.name;
+  const askProvince = Math.random() < (hardMode ? 0.3 : 0.25) && city.province !== city.name;
 
   if (askProvince) {
     const allProvinces = Array.from(
       new Set(allCities.map((c) => c.province))
     ).filter((p) => p !== city.province);
-    const wrongProvs = shuffle(allProvinces).slice(0, 2);
+    const wrongProvs = shuffle(allProvinces).slice(0, distractorCount);
 
     const options: QuizOption[] = shuffle([
       {
         label: city.province,
-        sublabel: `${trait.emoji} ${city.name}이(가) 속한 지역`,
+        sublabel: hardMode ? '대한민국 광역 행정구역' : `${trait.emoji} ${city.name}이(가) 속한 지역`,
         isCorrect: true,
       },
-      {
-        label: wrongProvs[0],
-        sublabel: '다른 지방 행정구역',
+      ...wrongProvs.map((p) => ({
+        label: p,
+        sublabel: hardMode ? '대한민국 광역 행정구역' : '다른 지방 행정구역',
         isCorrect: false,
-      },
-      {
-        label: wrongProvs[1],
-        sublabel: '다른 지방 행정구역',
-        isCorrect: false,
-      },
+      })),
     ]);
 
     return {
       cityId: city.id,
-      prompt: `【${trait.emoji} ${city.name}】(${trait.nickname})은(는) 우리나라 어느 시·도에 속해 있을까요?`,
+      prompt: hardMode
+        ? `【${city.name}】은(는) 우리나라 어느 시·도에 속해 있을까요?`
+        : `【${trait.emoji} ${city.name}】(${trait.nickname})은(는) 우리나라 어느 시·도에 속해 있을까요?`,
       options,
       explanation: `${city.name}은(는) ${city.province}에 있어요! ${trait.story}`,
     };
   }
 
   // Default & core mode: match the city's specialty/nickname
-  const distTraits = distractors.map((d) => getCityTrait(d.id));
-  if (distTraits.length < 2) {
+  const distTraits = distractors.map((d) => ({ city: d, trait: getCityTrait(d.id) }));
+  if (distTraits.length < distractorCount) {
     const fallback = shuffle(
       ALL_CITY_TRAITS.filter((t) => t.cityId !== city.id)
-    ).slice(0, 2);
-    distTraits.push(...fallback);
+    ).slice(0, distractorCount - distTraits.length);
+    for (const fb of fallback) {
+      distTraits.push({ city, trait: fb });
+    }
   }
+
+  const fmtLabel = (t: typeof trait, c: CityMeta) =>
+    hardMode ? `${t.emoji} ${maskCityName(t.nickname, c)}` : `${t.emoji} ${t.nickname}`;
+  const fmtSub = (t: typeof trait, c: CityMeta) =>
+    hardMode ? maskCityName(t.specialty, c) : t.specialty;
 
   const options: QuizOption[] = shuffle([
     {
-      label: `${trait.emoji} ${trait.nickname}`,
-      sublabel: trait.specialty,
+      label: fmtLabel(trait, city),
+      sublabel: fmtSub(trait, city),
       isCorrect: true,
     },
-    {
-      label: `${distTraits[0].emoji} ${distTraits[0].nickname}`,
-      sublabel: distTraits[0].specialty,
+    ...distTraits.slice(0, distractorCount).map((d) => ({
+      label: fmtLabel(d.trait, d.city),
+      sublabel: fmtSub(d.trait, d.city),
       isCorrect: false,
-    },
-    {
-      label: `${distTraits[1].emoji} ${distTraits[1].nickname}`,
-      sublabel: distTraits[1].specialty,
-      isCorrect: false,
-    },
+    })),
   ]);
 
   return {

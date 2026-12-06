@@ -54,6 +54,7 @@ async function bootstrap(): Promise<void> {
         aiGeneralEmoji: general.emoji,
         treasureCityIds: vsState?.treasureCityIds ?? [],
         fortifiedCityIds: vsState?.fortifiedCities ?? {},
+        aiFortifiedCityIds: vsState?.aiFortifiedCities ?? {},
         telegraphedCityId: vsState?.telegraphedTargetId ?? null,
       });
       return;
@@ -165,7 +166,7 @@ async function bootstrap(): Promise<void> {
       soundEngine.playComboFever();
       modals.showToast(
         `🔥 ${outcome.comboStreak}연속 지리 박사 피버!`,
-        `연속 정답 보너스 ⚡개척력 +14 · ⭐별 +3 즉시 충전!`,
+        `연속 정답 보너스 ⚡개척력 +10 · ⭐별 +3 즉시 충전!`,
         'gold'
       );
     }

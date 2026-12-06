@@ -429,7 +429,8 @@ export class GameModals {
       return;
     }
 
-    const quiz = generateCityQuiz(city, this.engine.cities);
+    const hardMode = this.vsEngine.isHardQuizMode();
+    const quiz = generateCityQuiz(city, this.engine.cities, { hardMode });
     let usedHint = false;
     let answered = false;
     let isCorrectAnswer = false;
@@ -1112,13 +1113,13 @@ export class GameModals {
 
         <div class="start-form">
           <label class="form-label">
-            1. 대결할 AI 장군을 골라 주세요
+            1. 대결할 AI 장군을 골라 주세요 (보통 이상은 4지선다 진검승부!)
             <div class="vs-general-grid">
-              ${(['turtle', 'tiger', 'eagle'] as VsDifficulty[])
+              ${(['turtle', 'tiger', 'eagle', 'dragon'] as VsDifficulty[])
                 .map((diff) => {
                   const g = AI_GENERALS[diff];
                   return `
-                    <button type="button" class="vs-general-card ${diff === selectedDifficulty ? 'active' : ''}" data-diff="${diff}">
+                    <button type="button" class="vs-general-card ${diff === 'dragon' ? 'vs-general-card--legend' : ''} ${diff === selectedDifficulty ? 'active' : ''}" data-diff="${diff}">
                       <div class="vs-general-top">
                         <span class="vs-general-emoji">${g.emoji}</span>
                         <div>
@@ -1306,7 +1307,8 @@ export class GameModals {
       return;
     }
 
-    const quiz = generateCityQuiz(city, this.engine.cities);
+    const hardMode = this.vsEngine.isHardQuizMode();
+    const quiz = generateCityQuiz(city, this.engine.cities, { hardMode });
     let usedHint = false;
     let answered = false;
 
@@ -1424,16 +1426,28 @@ export class GameModals {
         });
       } else {
         soundEngine.playQuizWrong();
+        const penalty = this.vsEngine.applyNeutralQuizWrongPenalty();
+        this.callbacks.onGameStateChanged();
         fb.classList.remove('hidden');
         fb.classList.add('quiz-feedback--err');
-        fb.innerHTML = `
-          <div class="quiz-fb-title">😊 아쉽지만 좋은 공부였어요! ${quiz.explanation}</div>
-          <div class="quiz-fb-actions">
-            <button id="btn-vs-retry" class="civ-btn" type="button">🔄 다시 도전</button>
-          </div>
-        `;
+        fb.innerHTML = hardMode
+          ? `
+            <div class="quiz-fb-title">😮 오답이에요! (개척력 ⚡-${penalty} · 콤보 초기화) ${quiz.explanation}</div>
+            <div class="quiz-fb-actions">
+              <button id="btn-vs-close-wrong" class="civ-btn" type="button">확인 (다시 준비하기)</button>
+            </div>
+          `
+          : `
+            <div class="quiz-fb-title">😊 아쉽지만 좋은 공부였어요! ${quiz.explanation}</div>
+            <div class="quiz-fb-actions">
+              <button id="btn-vs-retry" class="civ-btn" type="button">🔄 다시 도전</button>
+            </div>
+          `;
         fb.querySelector('#btn-vs-retry')?.addEventListener('click', () => {
           this.openVsNeutralConquestModal(city);
+        });
+        fb.querySelector('#btn-vs-close-wrong')?.addEventListener('click', () => {
+          this.close();
         });
       }
     };
@@ -1444,7 +1458,9 @@ export class GameModals {
 
     this.activeKeyHandler = (e: KeyboardEvent) => {
       if (answered) return;
-      if (e.key === '1' || e.key === '2' || e.key === '3') pickOption(Number(e.key) - 1);
+      if (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4') {
+        pickOption(Number(e.key) - 1);
+      }
     };
     window.addEventListener('keydown', this.activeKeyHandler);
   }
@@ -1465,7 +1481,9 @@ export class GameModals {
     const gen = this.vsEngine.getGeneral();
     const cost = this.vsEngine.getConquestCost(city.id);
     const isAiCapital = city.id === state.aiCapitalId;
-    const totalStages = isAiCapital ? 2 : 1;
+    const isAiFortified = this.vsEngine.isAiCityFortified(city.id);
+    const hardMode = this.vsEngine.isHardQuizMode();
+    const totalStages = this.vsEngine.getDuelStages(city.id);
     let stage = 1;
 
     const renderStage = () => {
@@ -1473,14 +1491,13 @@ export class GameModals {
       const curState = this.vsEngine.getState()!;
       const canAfford = curState.ep >= cost.quizEp;
 
-      // Stage 1 asks about the target city; Stage 2 (Boss Capital) asks about a random AI city or the capital again
+      // Multi-stage duels pick distinct AI cities for rounds 2+
+      const otherAiIds = curState.aiCityIds.filter((id) => id !== city.id);
       const quizCity =
-        stage === 2 && curState.aiCityIds.length > 1
-          ? this.engine.cityMap.get(
-              curState.aiCityIds.find((id) => id !== city.id) || city.id
-            ) || city
+        stage >= 2 && otherAiIds.length > 0
+          ? this.engine.cityMap.get(otherAiIds[(stage - 2) % otherAiIds.length]) || city
           : city;
-      const quiz = generateCityQuiz(quizCity, this.engine.cities);
+      const quiz = generateCityQuiz(quizCity, this.engine.cities, { hardMode });
       let answered = false;
 
       this.overlay.innerHTML = `
@@ -1488,18 +1505,26 @@ export class GameModals {
           <div class="modal-header">
             <div>
               <div class="modal-kicker">
-                ${isAiCapital ? `🏴 적 수도 최종 결전 (${stage}/${totalStages} 라운드!)` : `⚔️ 국경 지리 결투 vs ${gen.emoji} ${gen.name}`}
+                ${
+                  isAiCapital
+                    ? `🏴 적 수도 최종 결전 (${stage}/${totalStages} 라운드!)`
+                    : isAiFortified
+                      ? `🛡️ 적 성벽 돌파 결전 (${stage}/${totalStages} 라운드!)`
+                      : `⚔️ 국경 지리 결투 vs ${gen.emoji} ${gen.name}`
+                }
               </div>
               <h2 class="modal-title">${city.province} ${city.name} 빼앗기!</h2>
             </div>
             <button class="modal-close" type="button" aria-label="닫기">✕</button>
           </div>
 
-          <div class="duel-banner ${isAiCapital ? 'duel-banner--boss' : ''}">
+          <div class="duel-banner ${isAiCapital || isAiFortified ? 'duel-banner--boss' : ''}">
             ${
               isAiCapital
-                ? `👑 <strong>역전 찬스!</strong> 2문제를 연속으로 맞히면 <strong>${gen.name}의 수도</strong>를 함락하고 단번에 대승리해요!`
-                : `⚔️ 지리 퀴즈를 맞히면 <strong>⚡ 개척력 ${cost.quizEp}</strong>으로 ${gen.emoji} ${gen.name}의 땅을 바로 빼앗아요!`
+                ? `👑 <strong>역전 찬스!</strong> ${totalStages}문제를 연속으로 맞히면 <strong>${gen.name}의 수도</strong>를 함락하고 단번에 대승리해요!`
+                : isAiFortified
+                  ? `🛡️ <strong>${gen.name}이(가) 성벽을 쌓은 도시예요!</strong> 2연속 퀴즈를 돌파하면 성벽을 무너뜨리고 점령해요!`
+                  : `⚔️ 지리 퀴즈를 맞히면 <strong>⚡ 개척력 ${cost.quizEp}</strong>으로 ${gen.emoji} ${gen.name}의 땅을 바로 빼앗아요!`
             }
           </div>
 
@@ -1564,13 +1589,13 @@ export class GameModals {
             fb.classList.remove('hidden');
             fb.classList.add('quiz-feedback--ok');
             fb.innerHTML = `
-              <div class="quiz-fb-title">🔥 1라운드 돌파! ${quiz.explanation}</div>
+              <div class="quiz-fb-title">🔥 ${stage}라운드 돌파! ${quiz.explanation}</div>
               <div class="quiz-fb-actions">
-                <button id="btn-next-boss-stage" class="game-btn game-btn--vs" type="button">⚔️ 마지막 2라운드 도전!</button>
+                <button id="btn-next-boss-stage" class="game-btn game-btn--vs" type="button">⚔️ 다음 ${stage + 1}/${totalStages}라운드 도전!</button>
               </div>
             `;
             fb.querySelector('#btn-next-boss-stage')?.addEventListener('click', () => {
-              stage = 2;
+              stage += 1;
               renderStage();
             });
           } else {
@@ -1613,7 +1638,9 @@ export class GameModals {
 
       this.activeKeyHandler = (e: KeyboardEvent) => {
         if (answered) return;
-        if (e.key === '1' || e.key === '2' || e.key === '3') pickOption(Number(e.key) - 1);
+        if (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4') {
+          pickOption(Number(e.key) - 1);
+        }
       };
       window.addEventListener('keydown', this.activeKeyHandler);
     };
@@ -1630,7 +1657,9 @@ export class GameModals {
     soundEngine.playBattleHorn();
 
     const { targetCity, general } = challenge;
-    const quiz = generateCityQuiz(targetCity, this.engine.cities);
+    const quiz = generateCityQuiz(targetCity, this.engine.cities, {
+      hardMode: this.vsEngine.isHardQuizMode(),
+    });
     let answered = false;
 
     this.overlay.innerHTML = `
@@ -1689,7 +1718,7 @@ export class GameModals {
           soundEngine.playComboFever();
           this.showToast(
             `🔥 ${res.comboStreak}연속 지리 박사 피버!`,
-            `보너스 ⚡개척력 +14 · ⭐별 +3 즉시 충전!`,
+            `보너스 ⚡개척력 +10 · ⭐별 +3 즉시 충전!`,
             'gold'
           );
         }
@@ -1758,7 +1787,9 @@ export class GameModals {
 
     this.activeKeyHandler = (e: KeyboardEvent) => {
       if (answered) return;
-      if (e.key === '1' || e.key === '2' || e.key === '3') pickOption(Number(e.key) - 1);
+      if (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4') {
+        pickOption(Number(e.key) - 1);
+      }
     };
     window.addEventListener('keydown', this.activeKeyHandler);
   }

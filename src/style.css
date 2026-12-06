@@ -3183,3 +3183,20 @@ button,
     grid-template-columns: 1fr;
   }
 }
+
+
+/* 2x2 Grid for 4 AI Generals + Legend Dragon Card */
+.vs-general-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.vs-general-card--legend {
+  border-color: rgba(255, 210, 96, 0.55);
+  background: linear-gradient(155deg, rgba(132, 82, 12, 0.32), rgba(18, 30, 52, 0.92));
+}
+
+.vs-general-card--legend.active {
+  border-color: #ffe078;
+  background: linear-gradient(155deg, rgba(186, 114, 16, 0.52), rgba(28, 40, 68, 0.94));
+  box-shadow: 0 4px 18px rgba(255, 198, 72, 0.36);
+}

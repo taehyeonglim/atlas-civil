@@ -31,8 +31,12 @@ export interface AiGeneralProfile {
   aiBaseEpPerTurn: number;
   aiEpPerCity: number;
   maxExpansionsPerTurn: number;
-  attackChance: number; // chance to challenge a border city when touching player
+  attackChance: number; // chance to telegraph/challenge a border city when touching player
+  fortifyChance: number; // chance per turn for AI to fortify one of its own border cities
   duelCostDiscount: number; // multiplier on player duel EP cost
+  startingBonusCities: number; // extra neighbor cities AI starts with
+  hardQuiz: boolean; // 4-choice masked quiz + wrong-answer penalty
+  capitalBossStages: number; // 2 or 3 consecutive quizzes to capture AI capital
   preferredColorId: string;
 }
 
@@ -41,40 +45,69 @@ export const AI_GENERALS: Record<VsDifficulty, AiGeneralProfile> = {
     id: 'turtle',
     emoji: '🐢',
     name: '거북이 장군',
-    badge: '쉬움 · 입문 추천',
-    desc: '천천히 중립 도시를 넓히며 먼저 공격하지 않아요. 초등 저학년에게 딱 좋아요!',
-    aiBaseEpPerTurn: 12,
-    aiEpPerCity: 2.0,
-    maxExpansionsPerTurn: 1,
-    attackChance: 0.08,
+    badge: '쉬움 · 입문 3지선다',
+    desc: '천천히 중립 도시를 넓히며 3지선다 퀴즈로 편하게 연습해요.',
+    aiBaseEpPerTurn: 14,
+    aiEpPerCity: 2.3,
+    maxExpansionsPerTurn: 2,
+    attackChance: 0.14,
+    fortifyChance: 0.05,
     duelCostDiscount: 0.9,
+    startingBonusCities: 0,
+    hardQuiz: false,
+    capitalBossStages: 2,
     preferredColorId: 'emerald',
   },
   tiger: {
     id: 'tiger',
     emoji: '🐯',
     name: '호랑이 장군',
-    badge: '보통 · 표준 대결',
-    desc: '매 턴 부지런히 영토를 넓히고 국경이 닿으면 가끔 지리 결투를 걸어와요!',
-    aiBaseEpPerTurn: 18,
-    aiEpPerCity: 2.9,
-    maxExpansionsPerTurn: 2,
-    attackChance: 0.35,
-    duelCostDiscount: 1.0,
+    badge: '보통 · 4지선다 라이벌',
+    desc: '매 턴 2~4곳씩 빠르게 확장하고 성벽 방어와 국경 압박을 펼쳐요!',
+    aiBaseEpPerTurn: 24,
+    aiEpPerCity: 3.8,
+    maxExpansionsPerTurn: 3,
+    attackChance: 0.48,
+    fortifyChance: 0.25,
+    duelCostDiscount: 1.05,
+    startingBonusCities: 0,
+    hardQuiz: true,
+    capitalBossStages: 2,
     preferredColorId: 'crimson',
   },
   eagle: {
     id: 'eagle',
     emoji: '🦅',
     name: '독수리 장군',
-    badge: '어려움 · 박사 도전',
-    desc: '빠르게 요충지를 선점하고 적극적으로 국경을 압박하는 최강 라이벌이에요!',
-    aiBaseEpPerTurn: 25,
-    aiEpPerCity: 3.6,
-    maxExpansionsPerTurn: 3,
-    attackChance: 0.55,
-    duelCostDiscount: 1.05,
+    badge: '어려움 · 4지선다 맹공',
+    desc: '보물 거점과 요충지를 무섭게 선점하며 성벽과 급습으로 몰아붙여요!',
+    aiBaseEpPerTurn: 32,
+    aiEpPerCity: 4.8,
+    maxExpansionsPerTurn: 4,
+    attackChance: 0.68,
+    fortifyChance: 0.42,
+    duelCostDiscount: 1.15,
+    startingBonusCities: 1,
+    hardQuiz: true,
+    capitalBossStages: 2,
     preferredColorId: 'purple',
+  },
+  dragon: {
+    id: 'dragon',
+    emoji: '🐉',
+    name: '청룡 대장군',
+    badge: '전설 · 4지선다 지리 신',
+    desc: '2개 도시로 선제 출발! 폭풍 확장·철벽 수비·수도 3연속 보스전까지 최강 난이도!',
+    aiBaseEpPerTurn: 42,
+    aiEpPerCity: 5.8,
+    maxExpansionsPerTurn: 5,
+    attackChance: 0.82,
+    fortifyChance: 0.58,
+    duelCostDiscount: 1.25,
+    startingBonusCities: 1,
+    hardQuiz: true,
+    capitalBossStages: 3,
+    preferredColorId: 'gold',
   },
 };
 
@@ -100,24 +133,24 @@ export const VS_TACTICS: VsTacticDef[] = [
     id: 'express_ep',
     emoji: '🐎',
     name: '급행 개척단 파견',
-    costGold: 30,
-    summary: '즉시 ⚡개척력 +22 충전',
-    detail: '남는 황금으로 빠른 말과 수레를 보내 이번 턴에 도시를 더 넓혀요!',
+    costGold: 45,
+    summary: '즉시 ⚡개척력 +18 충전',
+    detail: '모은 황금으로 빠른 말과 수레를 보내 이번 턴에 도시를 더 넓혀요!',
   },
   {
     id: 'fortify_city',
     emoji: '🛡️',
     name: '철벽 성곽 쌓기',
-    costGold: 35,
-    summary: '내 도시 1곳 3턴간 철벽 보호',
-    detail: 'AI 장군이 노리는(⚠️) 접경 도시에 튼튼한 성벽을 쌓아 3턴 동안 공격을 막아요!',
+    costGold: 50,
+    summary: '내 도시 1곳 2턴간 철벽 보호',
+    detail: 'AI 장군이 노리는(⚠️) 접경 도시에 튼튼한 성벽을 쌓아 2턴 동안 공격을 막아요!',
   },
   {
     id: 'beacon_freeze',
     emoji: '❄️',
     name: '봉화대 교란 작전',
-    costGold: 45,
-    summary: '다음 1턴 AI 진격 멈춤 (쿨타임 3턴)',
+    costGold: 70,
+    summary: '다음 1턴 AI 진격 멈춤 (쿨타임 4턴)',
     detail: '짙은 안개와 봉화대 신호로 AI 장군이 다음 1턴 동안 땅을 넓히지 못하게 묶어요!',
   },
 ];
@@ -226,6 +259,15 @@ function getGeneralSpeech(diff: VsDifficulty, ev: SpeechEvent, cityName?: string
       defended: `훌륭한 방어군! '${c}'의 지식을 꿰뚫고 있구나! 🛡️`,
       duel_lost: `흥, '${c}'을(를) 내어주었지만 전쟁은 아직 끝나지 않았다!`,
     },
+    dragon: {
+      start: '천하를 호령하는 청룡 대장군이다! 4지선다 진검승부를 받아라! 🐉',
+      expand: `청룡의 기세로 ${c} 일대를 단숨에 휩쓸었다!`,
+      treasure: `하하하! ${c}의 🎁 보물까지 청룡 대장군의 손에 들어왔다!`,
+      telegraph: `각오해라! 다음 턴 '${c}'에 천둥 같은 공격을 퍼붓겠다! ⚠️`,
+      frozen: '호오, 봉화대로 나를 멈추다니 제법이군! 다음 턴엔 두 배로 갚아주마! ❄️',
+      defended: `놀랍구나! '${c}'을(를) 막아내다니 진짜 지리 박사 자격이 있군! 🛡️`,
+      duel_lost: `크으윽! '${c}'을(를) 뚫다니... 내 성벽과 본진은 절대 못 넘는다!`,
+    },
   };
   return lines[diff][ev];
 }
@@ -251,6 +293,9 @@ export class VsEngine {
     }
     if (!this.state.fortifiedCities || typeof this.state.fortifiedCities !== 'object') {
       this.state.fortifiedCities = {};
+    }
+    if (!this.state.aiFortifiedCities || typeof this.state.aiFortifiedCities !== 'object') {
+      this.state.aiFortifiedCities = {};
     }
     if (typeof this.state.aiFrozenTurns !== 'number') this.state.aiFrozenTurns = 0;
     if (typeof this.state.freezeCooldown !== 'number') this.state.freezeCooldown = 0;
@@ -366,10 +411,21 @@ export class VsEngine {
     }
 
     const aiUnlockedTechs: TechId[] = [];
+    const genProfile = AI_GENERALS[opts.difficulty];
+    const aiStartingCities = [aiCapitalId];
+    if (genProfile.startingBonusCities > 0) {
+      const neighbors = Array.from(this.base.landAdjacency.get(aiCapitalId) || []).filter(
+        (id) => id !== opts.playerCapitalId
+      );
+      for (const nb of neighbors.slice(0, genProfile.startingBonusCities)) {
+        aiStartingCities.push(nb);
+      }
+    }
+
     const treasureCityIds = this.pickTreasureCities(
       opts.playerCapitalId,
       aiCapitalId,
-      new Set([opts.playerCapitalId, aiCapitalId])
+      new Set([opts.playerCapitalId, ...aiStartingCities])
     );
 
     this.state = {
@@ -382,12 +438,12 @@ export class VsEngine {
       playerCapitalId: opts.playerCapitalId,
       aiCapitalId,
       turn: 1,
-      ep: 34,
-      gold: 25,
+      ep: 28,
+      gold: 20,
       stars: 0,
-      aiEp: 14,
+      aiEp: 18,
       playerCityIds: [opts.playerCapitalId],
-      aiCityIds: [aiCapitalId],
+      aiCityIds: aiStartingCities,
       unlockedTechs,
       aiUnlockedTechs,
       quizCorrectCount: 0,
@@ -398,6 +454,7 @@ export class VsEngine {
       winReason: null,
       treasureCityIds,
       fortifiedCities: {},
+      aiFortifiedCities: {},
       aiFrozenTurns: 0,
       freezeCooldown: 0,
       telegraphedTargetId: null,
@@ -432,12 +489,43 @@ export class VsEngine {
     return count;
   }
 
+  public isHardQuizMode(): boolean {
+    return this.getGeneral().hardQuiz;
+  }
+
+  public isAiCityFortified(cityId: string): boolean {
+    return (this.state?.aiFortifiedCities?.[cityId] ?? 0) > 0;
+  }
+
+  public getDuelStages(cityId: string): number {
+    if (!this.state) return 1;
+    if (cityId === this.state.aiCapitalId) {
+      return this.getGeneral().capitalBossStages;
+    }
+    if (this.isAiCityFortified(cityId)) {
+      return 2; // Must break through AI's 🛡️ wall with 2 consecutive quizzes!
+    }
+    return 1;
+  }
+
+  public applyNeutralQuizWrongPenalty(): number {
+    if (!this.state || !this.isHardQuizMode()) return 0;
+    this.ensureV2Fields();
+    const penalty = Math.min(this.state.ep, 6);
+    this.state.ep -= penalty;
+    this.state.quizTotalCount += 1;
+    this.state.quizStreak = 0;
+    this.state.updatedAt = new Date().toISOString();
+    this.persist();
+    return penalty;
+  }
+
   public getAvailableTacticsCount(): number {
     if (!this.state || this.state.winner) return 0;
     let count = 0;
-    if (this.state.gold >= 30) count++;
-    if (this.state.gold >= 35 && this.getFortifiablePlayerCities().length > 0) count++;
-    if (this.state.gold >= 45 && (this.state.freezeCooldown ?? 0) === 0 && (this.state.aiFrozenTurns ?? 0) === 0) {
+    if (this.state.gold >= 45) count++;
+    if (this.state.gold >= 50 && this.getFortifiablePlayerCities().length > 0) count++;
+    if (this.state.gold >= 70 && (this.state.freezeCooldown ?? 0) === 0 && (this.state.aiFrozenTurns ?? 0) === 0) {
       count++;
     }
     return count;
@@ -489,10 +577,10 @@ export class VsEngine {
 
     if (tacticId === 'express_ep') {
       this.state.gold -= def.costGold;
-      this.state.ep += 22;
+      this.state.ep += 18;
       this.state.updatedAt = new Date().toISOString();
       this.persist();
-      return { ok: true, tacticId, message: '🐎 급행 개척단 도착! ⚡개척력 +22 충전!' };
+      return { ok: true, tacticId, message: '🐎 급행 개척단 도착! ⚡개척력 +18 충전!' };
     }
 
     if (tacticId === 'fortify_city') {
@@ -506,7 +594,7 @@ export class VsEngine {
       }
       const city = this.base.cityMap.get(chosenId);
       this.state.gold -= def.costGold;
-      this.state.fortifiedCities![chosenId] = 3;
+      this.state.fortifiedCities![chosenId] = 2;
       if (this.state.telegraphedTargetId === chosenId) {
         this.state.telegraphedTargetId = null;
       }
@@ -516,7 +604,7 @@ export class VsEngine {
         ok: true,
         tacticId,
         targetCityId: chosenId,
-        message: `🛡️ ${city?.shortName ?? '도시'}에 철벽 성곽 완성! 3턴 동안 공격을 막아줘요!`,
+        message: `🛡️ ${city?.shortName ?? '도시'}에 철벽 성곽 완성! 2턴 동안 공격을 막아줘요!`,
       };
     }
 
@@ -530,7 +618,7 @@ export class VsEngine {
       }
       this.state.gold -= def.costGold;
       this.state.aiFrozenTurns = 1;
-      this.state.freezeCooldown = 3;
+      this.state.freezeCooldown = 4;
       this.state.telegraphedTargetId = null;
       this.state.lastAiLine = getGeneralSpeech(this.state.difficulty, 'frozen');
       this.state.updatedAt = new Date().toISOString();
@@ -562,17 +650,17 @@ export class VsEngine {
 
   public getTurnYields(): TurnYieldInfo {
     if (!this.state) return { epPerTurn: 0, goldPerTurn: 0 };
-    let ep = 16;
-    let gold = 12;
+    let ep = 13;
+    let gold = 11;
 
     for (const id of this.state.playerCityIds) {
       const city = this.base.cityMap.get(id);
       if (!city) continue;
       const trait = getCityTrait(id);
-      ep += city.tier === 1 ? 5 : city.tier === 2 ? 3.5 : 2.5;
-      gold += city.tier === 1 ? 5 : city.tier === 2 ? 3.5 : 2.5;
-      if (trait.bonusKind === 'ep') ep += trait.bonusAmount;
-      if (trait.bonusKind === 'gold') gold += trait.bonusAmount;
+      ep += city.tier === 1 ? 4.2 : city.tier === 2 ? 3.0 : 2.1;
+      gold += city.tier === 1 ? 4.5 : city.tier === 2 ? 3.2 : 2.3;
+      if (trait.bonusKind === 'ep') ep += trait.bonusAmount * 0.75;
+      if (trait.bonusKind === 'gold') gold += trait.bonusAmount * 0.8;
     }
 
     if (this.hasTech('mountain')) ep += 4;
@@ -651,7 +739,7 @@ export class VsEngine {
       baseEp = Math.round((baseEp + (isAiCap ? 8 : 4)) * mult);
     }
 
-    const quizEp = Math.max(8, Math.round(baseEp * 0.65));
+    const quizEp = Math.max(10, Math.round(baseEp * 0.72));
 
     let lockedByTech: TechId | null = null;
     if (this.state) {
@@ -817,10 +905,10 @@ export class VsEngine {
       return `🎁 보물 유적 발견! '${nextTech.emoji} ${nextTech.name}' 무료 습득 (+⭐4)!`;
     }
 
-    this.state.ep += 20;
-    this.state.gold += 25;
+    this.state.ep += 15;
+    this.state.gold += 22;
     this.state.stars += 3;
-    return '🎁 보물 유적 발견! ⚡개척력 +20 · 💰황금 +25 · ⭐+3!';
+    return '🎁 보물 유적 발견! ⚡개척력 +15 · 💰황금 +22 · ⭐+3!';
   }
 
   private checkPlayerProvinceMastery(city: CityMeta): string | null {
@@ -850,7 +938,7 @@ export class VsEngine {
     this.state.quizStreak = (this.state.quizStreak ?? 0) + 1;
     const fever = this.state.quizStreak > 0 && this.state.quizStreak % 3 === 0;
     if (fever) {
-      this.state.ep += 14;
+      this.state.ep += 10;
       this.state.stars += 3;
     }
     return { streak: this.state.quizStreak, fever };
@@ -949,6 +1037,9 @@ export class VsEngine {
     const epSpent = Math.min(this.state.ep, cost.quizEp);
     this.state.ep -= epSpent;
     this.state.aiCityIds = this.state.aiCityIds.filter((id) => id !== cityId);
+    if (this.state.aiFortifiedCities?.[cityId]) {
+      delete this.state.aiFortifiedCities[cityId];
+    }
     this.state.playerCityIds.push(cityId);
     this.state.quizCorrectCount += isAiCapital ? 2 : 1;
     this.state.duelsWon += 1;
@@ -1002,7 +1093,7 @@ export class VsEngine {
     this.state.ep += playerYields.epPerTurn;
     this.state.gold += playerYields.goldPerTurn;
 
-    // Tick fortification timers & freeze cooldown
+    // Tick fortification timers (Player & AI) & freeze cooldown
     const nextFort: Record<string, number> = {};
     for (const [cid, turnsLeft] of Object.entries(this.state.fortifiedCities || {})) {
       if (turnsLeft > 1 && this.state.playerCityIds.includes(cid)) {
@@ -1010,6 +1101,14 @@ export class VsEngine {
       }
     }
     this.state.fortifiedCities = nextFort;
+
+    const nextAiFort: Record<string, number> = {};
+    for (const [cid, turnsLeft] of Object.entries(this.state.aiFortifiedCities || {})) {
+      if (turnsLeft > 1 && this.state.aiCityIds.includes(cid)) {
+        nextAiFort[cid] = turnsLeft - 1;
+      }
+    }
+    this.state.aiFortifiedCities = nextAiFort;
     if ((this.state.freezeCooldown ?? 0) > 0) {
       this.state.freezeCooldown = Math.max(0, (this.state.freezeCooldown ?? 0) - 1);
     }
@@ -1036,13 +1135,15 @@ export class VsEngine {
       };
     }
 
+    const behindGap = Math.max(0, this.state.playerCityIds.length - this.state.aiCityIds.length);
+    const comebackBonus = behindGap >= 3 && this.state.difficulty !== 'turtle' ? behindGap * 4 : 0;
     const aiEpGain = Math.round(
-      gen.aiBaseEpPerTurn + this.state.aiCityIds.length * gen.aiEpPerCity
+      gen.aiBaseEpPerTurn + this.state.aiCityIds.length * gen.aiEpPerCity + comebackBonus
     );
     this.state.aiEp += aiEpGain;
 
     // Auto-unlock AI sailing on later turns if coastal
-    if (this.state.turn >= 8 && !this.state.aiUnlockedTechs.includes('sailing')) {
+    if (this.state.turn >= 6 && !this.state.aiUnlockedTechs.includes('sailing')) {
       this.state.aiUnlockedTechs.push('sailing');
     }
 
@@ -1053,8 +1154,9 @@ export class VsEngine {
     const treasureSet = new Set(this.state.treasureCityIds || []);
     const playerCap = this.base.cityMap.get(this.state.playerCapitalId);
 
-    // 1. AI expands into neutral adjacent cities (strongly drawn to 🎁 Treasure Hubs!)
-    for (let step = 0; step < gen.maxExpansionsPerTurn; step++) {
+    // 1. AI expands into neutral adjacent cities (dynamic scaling with empire size!)
+    const dynamicMaxExp = gen.maxExpansionsPerTurn + Math.floor(this.state.aiCityIds.length / 8);
+    for (let step = 0; step < dynamicMaxExp; step++) {
       if (this.state.winner) break;
       const candidates = this.getAiNeutralCandidates(aiSet, playerSet);
       if (candidates.length === 0) break;
@@ -1081,7 +1183,7 @@ export class VsEngine {
       const pickId = candidates[0];
       const pickCity = this.base.cityMap.get(pickId);
       if (!pickCity) break;
-      const aiCost = pickCity.tier === 1 ? 20 : pickCity.tier === 2 ? 16 : 13;
+      const aiCost = pickCity.tier === 1 ? 18 : pickCity.tier === 2 ? 14 : 11;
       if (this.state.aiEp < aiCost) break;
 
       this.state.aiEp -= aiCost;
@@ -1097,6 +1199,25 @@ export class VsEngine {
       }
 
       this.checkTargetWinner();
+    }
+
+    // 1.5 AI Fortifies one of its own exposed border cities (🛡️ requires 2-stage duel to break!)
+    if (!this.state.winner && Math.random() < gen.fortifyChance) {
+      const exposedAiCities: string[] = [];
+      for (const aiId of aiSet) {
+        if (aiId === this.state.aiCapitalId) continue;
+        if ((this.state.aiFortifiedCities?.[aiId] ?? 0) > 0) continue;
+        for (const nb of this.base.landAdjacency.get(aiId) || []) {
+          if (playerSet.has(nb)) {
+            exposedAiCities.push(aiId);
+            break;
+          }
+        }
+      }
+      if (exposedAiCities.length > 0) {
+        const fortTarget = exposedAiCities[Math.floor(Math.random() * exposedAiCities.length)];
+        this.state.aiFortifiedCities![fortTarget] = 2;
+      }
     }
 
     // 2. Telegraphed Attack & Defense Challenge system
