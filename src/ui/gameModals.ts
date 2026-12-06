@@ -1,6 +1,7 @@
 import { soundEngine } from '../audio/soundEngine';
 import { FALLBACK_MEDIA_URL, getCityMedia, getPrimaryCityPhoto } from '../data/cityMedia';
 import { getCityTrait } from '../data/cityTraits';
+import { communityStats, CommunityStats } from '../game/communityStats';
 import { ConquestOutcome, GameEngine } from '../game/gameState';
 import { generateCityQuiz } from '../game/quizEngine';
 import { exportSaveAsJson, parseImportedSave, VsDifficulty } from '../game/saveManager';
@@ -36,6 +37,7 @@ export class GameModals {
   private vsEngine: VsEngine;
   private callbacks: ModalCallbacks;
   private activeKeyHandler: ((e: KeyboardEvent) => void) | null = null;
+  private activeStatsUnsub: (() => void) | null = null;
 
   constructor(engine: GameEngine, vsEngine: VsEngine, callbacks: ModalCallbacks) {
     this.engine = engine;
@@ -71,6 +73,31 @@ export class GameModals {
       window.removeEventListener('keydown', this.activeKeyHandler);
       this.activeKeyHandler = null;
     }
+    if (this.activeStatsUnsub) {
+      this.activeStatsUnsub();
+      this.activeStatsUnsub = null;
+    }
+  }
+
+  private bindCommunityBadge(slotId: string): void {
+    const render = (st: CommunityStats) => {
+      const el = this.overlay.querySelector(`#${slotId}`) as HTMLElement | null;
+      if (!el) return;
+      if (st.explorers === null) {
+        el.classList.add('hidden');
+        return;
+      }
+      const expStr = st.explorers.toLocaleString('ko-KR');
+      const conqVal = st.conquests ?? 0;
+      const conqStr = conqVal.toLocaleString('ko-KR');
+      el.classList.remove('hidden');
+      el.innerHTML =
+        conqVal > 0
+          ? `<span class="community-dot" aria-hidden="true"></span>🌍 지금까지 <strong>${expStr}명</strong>의 탐험가가 <strong>${conqStr}개</strong> 도시를 함께 탐험했어요!`
+          : `<span class="community-dot" aria-hidden="true"></span>🌍 지금까지 <strong>${expStr}명</strong>의 탐험가가 우리 땅 탐험을 시작했어요!`;
+    };
+    this.activeStatsUnsub = communityStats.subscribe(render);
+    render(communityStats.getStats());
   }
 
   public close(): void {
@@ -168,6 +195,8 @@ export class GameModals {
           ${allowDismiss && saved ? '<button class="modal-close" type="button" aria-label="닫기">✕</button>' : ''}
         </div>
 
+        <div id="community-badge-start" class="community-badge hidden" aria-live="polite"></div>
+
         ${
           saved
             ? `
@@ -239,6 +268,7 @@ export class GameModals {
     `;
 
     this.overlay.classList.remove('hidden');
+    this.bindCommunityBadge('community-badge-start');
 
     this.overlay.querySelector('.modal-close')?.addEventListener('click', () => this.close());
 
@@ -1062,6 +1092,8 @@ export class GameModals {
           ${allowClose ? '<button class="modal-close" type="button" aria-label="닫기">✕</button>' : ''}
         </div>
 
+        <div id="community-badge-vs" class="community-badge hidden" aria-live="polite"></div>
+
         ${
           saved && !saved.winner
             ? `
@@ -1146,6 +1178,7 @@ export class GameModals {
     `;
 
     this.overlay.classList.remove('hidden');
+    this.bindCommunityBadge('community-badge-vs');
     updateOppositePreview();
 
     this.overlay.querySelector('.modal-close')?.addEventListener('click', () => this.close());

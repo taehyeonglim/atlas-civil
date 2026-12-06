@@ -2,6 +2,7 @@ import './style.css';
 import { soundEngine } from './audio/soundEngine';
 import { loadCityMedia } from './data/cityMedia';
 import { getCityTrait } from './data/cityTraits';
+import { communityStats } from './game/communityStats';
 import { ConquestOutcome, GameEngine } from './game/gameState';
 import { VsConquestOutcome, VsEngine } from './game/vsEngine';
 import { HexMapScene } from './scene/HexMapScene';
@@ -134,6 +135,7 @@ async function bootstrap(): Promise<void> {
   };
 
   const handleVsConquestComplete = (outcome: VsConquestOutcome) => {
+    void communityStats.recordCityConquest();
     syncAll();
     if (outcome.winner === 'player' || outcome.wasAiCapital) {
       soundEngine.playMasterFanfare();
@@ -155,6 +157,7 @@ async function bootstrap(): Promise<void> {
   };
 
   const handleConquestComplete = (outcome: ConquestOutcome) => {
+    void communityStats.recordCityConquest();
     syncAll();
     if (outcome.isNationalVictory || outcome.newlyMasteredProvince) {
       soundEngine.playMasterFanfare();
@@ -403,6 +406,7 @@ async function bootstrap(): Promise<void> {
     });
 
     syncAll();
+    void communityStats.init();
     modals.openStartModal(Boolean(engine.getState()));
 
     // Safety net: if OS Smart Zoom or browser pinch ever changes visualViewport.scale,

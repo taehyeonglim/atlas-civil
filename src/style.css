@@ -2956,3 +2956,46 @@ button,
     max-width: calc(100vw - 24px);
   }
 }
+
+
+/* Live Global Community Explorer Counter Badge */
+.community-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(24, 68, 96, 0.72), rgba(38, 62, 46, 0.68));
+  border: 1px solid rgba(116, 240, 190, 0.42);
+  color: #e6f7ef;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.community-badge strong {
+  color: #ffe394;
+  font-weight: 900;
+}
+
+.community-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #5ef2b3;
+  box-shadow: 0 0 8px #5ef2b3;
+  flex-shrink: 0;
+  animation: livePulse 2s ease-in-out infinite;
+}
+
+@keyframes livePulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+}
