@@ -1326,7 +1326,7 @@ export class GameModals {
           <div class="cost-pill cost-pill--quiz">
             <span>🎓 퀴즈 맞히면</span>
             <strong>⚡ ${cost.quizEp}</strong>
-            <small>+💰15 ⭐+3</small>
+            <small>+💰6 ⭐+3</small>
           </div>
           <div class="cost-pill">
             <span>🚩 그냥 개척</span>
@@ -1903,6 +1903,7 @@ export class GameModals {
       const fortCandidates = this.vsEngine.getFortifiablePlayerCities();
       const teleId = st.telegraphedTargetId;
       const defaultFortId = fortCandidates[0]?.id ?? '';
+      const expressCd = st.expressCooldown ?? 0;
       const freezeCd = st.freezeCooldown ?? 0;
       const isFrozen = (st.aiFrozenTurns ?? 0) > 0;
       const activeForts = Object.entries(st.fortifiedCities || {}).filter(([, t]) => t > 0);
@@ -1929,15 +1930,17 @@ export class GameModals {
             ${VS_TACTICS.map((tac) => {
               const enoughGold = st.gold >= tac.costGold;
               const disabledReason =
-                tac.id === 'fortify_city' && fortCandidates.length === 0
-                  ? '성벽을 쌓을 도시가 없어요'
-                  : tac.id === 'beacon_freeze' && isFrozen
-                    ? '이미 다음 턴 교란이 예약되었어요 ❄️'
-                    : tac.id === 'beacon_freeze' && freezeCd > 0
-                      ? `재사용 대기 중 (${freezeCd}턴 남음)`
-                      : !enoughGold
-                        ? `황금 부족 (💰${tac.costGold} 필요)`
-                        : null;
+                tac.id === 'express_ep' && expressCd > 0
+                  ? `재사용 대기 중 (${expressCd}턴 남음)`
+                  : tac.id === 'fortify_city' && fortCandidates.length === 0
+                    ? '성벽을 쌓을 도시가 없어요'
+                    : tac.id === 'beacon_freeze' && isFrozen
+                      ? '이미 다음 턴 교란이 예약되었어요 ❄️'
+                      : tac.id === 'beacon_freeze' && freezeCd > 0
+                        ? `재사용 대기 중 (${freezeCd}턴 남음)`
+                        : !enoughGold
+                          ? `황금 부족 (💰${tac.costGold} 필요)`
+                          : null;
 
               const fortSelectHtml =
                 tac.id === 'fortify_city' && fortCandidates.length > 0

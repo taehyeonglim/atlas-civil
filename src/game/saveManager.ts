@@ -35,6 +35,7 @@ export interface SavedVsState {
   fortifiedCities?: Record<string, number>;
   aiFortifiedCities?: Record<string, number>;
   aiFrozenTurns?: number;
+  expressCooldown?: number;
   freezeCooldown?: number;
   telegraphedTargetId?: string | null;
   quizStreak?: number;

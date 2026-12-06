@@ -133,9 +133,9 @@ export const VS_TACTICS: VsTacticDef[] = [
     id: 'express_ep',
     emoji: '🐎',
     name: '급행 개척단 파견',
-    costGold: 45,
-    summary: '즉시 ⚡개척력 +18 충전',
-    detail: '모은 황금으로 빠른 말과 수레를 보내 이번 턴에 도시를 더 넓혀요!',
+    costGold: 55,
+    summary: '즉시 ⚡개척력 +16 충전 (쿨타임 2턴)',
+    detail: '모은 황금으로 빠른 수레를 보내 긴급 개척력을 보충해요! (2턴마다 1회 사용)',
   },
   {
     id: 'fortify_city',
@@ -298,6 +298,7 @@ export class VsEngine {
       this.state.aiFortifiedCities = {};
     }
     if (typeof this.state.aiFrozenTurns !== 'number') this.state.aiFrozenTurns = 0;
+    if (typeof this.state.expressCooldown !== 'number') this.state.expressCooldown = 0;
     if (typeof this.state.freezeCooldown !== 'number') this.state.freezeCooldown = 0;
     if (this.state.telegraphedTargetId === undefined) this.state.telegraphedTargetId = null;
     if (typeof this.state.quizStreak !== 'number') this.state.quizStreak = 0;
@@ -456,6 +457,7 @@ export class VsEngine {
       fortifiedCities: {},
       aiFortifiedCities: {},
       aiFrozenTurns: 0,
+      expressCooldown: 0,
       freezeCooldown: 0,
       telegraphedTargetId: null,
       quizStreak: 0,
@@ -523,7 +525,7 @@ export class VsEngine {
   public getAvailableTacticsCount(): number {
     if (!this.state || this.state.winner) return 0;
     let count = 0;
-    if (this.state.gold >= 45) count++;
+    if (this.state.gold >= 55 && (this.state.expressCooldown ?? 0) === 0) count++;
     if (this.state.gold >= 50 && this.getFortifiablePlayerCities().length > 0) count++;
     if (this.state.gold >= 70 && (this.state.freezeCooldown ?? 0) === 0 && (this.state.aiFrozenTurns ?? 0) === 0) {
       count++;
@@ -576,11 +578,19 @@ export class VsEngine {
     }
 
     if (tacticId === 'express_ep') {
+      if ((this.state.expressCooldown ?? 0) > 0) {
+        return {
+          ok: false,
+          tacticId,
+          message: `급행 개척단 재정비 중이에요 (${this.state.expressCooldown}턴 후 가능).`,
+        };
+      }
       this.state.gold -= def.costGold;
-      this.state.ep += 18;
+      this.state.ep += 16;
+      this.state.expressCooldown = 2;
       this.state.updatedAt = new Date().toISOString();
       this.persist();
-      return { ok: true, tacticId, message: '🐎 급행 개척단 도착! ⚡개척력 +18 충전!' };
+      return { ok: true, tacticId, message: '🐎 급행 개척단 도착! ⚡개척력 +16 충전! (2턴 쿨타임)' };
     }
 
     if (tacticId === 'fortify_city') {
@@ -973,11 +983,11 @@ export class VsEngine {
     let bonusStars = 1;
     if (mode === 'quiz_no_hint') {
       this.state.quizCorrectCount += 1;
-      bonusGold = 15;
+      bonusGold = 6;
       bonusStars = 3;
     } else if (mode === 'quiz_with_hint') {
       this.state.quizCorrectCount += 1;
-      bonusGold = 8;
+      bonusGold = 3;
       bonusStars = 2;
     }
 
@@ -1044,7 +1054,7 @@ export class VsEngine {
     this.state.quizCorrectCount += isAiCapital ? 2 : 1;
     this.state.duelsWon += 1;
 
-    const bonusGold = isAiCapital ? 50 : 20;
+    const bonusGold = isAiCapital ? 40 : 10;
     const bonusStars = isAiCapital ? 10 : 4;
     this.state.gold += bonusGold;
     this.state.stars += bonusStars;
@@ -1109,6 +1119,9 @@ export class VsEngine {
       }
     }
     this.state.aiFortifiedCities = nextAiFort;
+    if ((this.state.expressCooldown ?? 0) > 0) {
+      this.state.expressCooldown = Math.max(0, (this.state.expressCooldown ?? 0) - 1);
+    }
     if ((this.state.freezeCooldown ?? 0) > 0) {
       this.state.freezeCooldown = Math.max(0, (this.state.freezeCooldown ?? 0) - 1);
     }
