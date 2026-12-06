@@ -556,6 +556,28 @@ export class SoundEngine {
     });
   }
 
+  public playTreasureFanfare(): void {
+    // Sparkling treasure chest discovery arpeggio
+    const notes = [587.33, 739.99, 880.0, 1174.66, 1479.98];
+    notes.forEach((f, idx) => {
+      this.playSfxTone(f, idx * 0.055, 0.34, 0.15, idx % 2 === 0 ? 'triangle' : 'sine');
+    });
+  }
+
+  public playTacticCast(): void {
+    // Crisp tactical card activation chime
+    this.playSfxTone(392.0, 0, 0.14, 0.16, 'triangle', 523.25);
+    this.playSfxTone(659.25, 0.07, 0.28, 0.16, 'sine', 783.99);
+  }
+
+  public playComboFever(): void {
+    // Energetic 3-streak combo fever chord!
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+    notes.forEach((f, idx) => {
+      this.playSfxTone(f, idx * 0.045, 0.36, 0.17, 'triangle');
+    });
+  }
+
   public playMasterFanfare(): void {
     // Royal Korean pentatonic 3-step celebration
     const seq: Array<[number, number, number]> = [

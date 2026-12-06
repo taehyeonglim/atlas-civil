@@ -2999,3 +2999,187 @@ button,
     transform: scale(0.85);
   }
 }
+
+
+/* ==========================================================================
+   [⚔️ AI와 대결] v2.0 — Tactics Cards, Treasure Hubs, Combo, Warnings & Mobile VS Bar
+   ========================================================================== */
+
+.res-combo {
+  border-color: rgba(255, 178, 72, 0.72);
+  background: linear-gradient(135deg, rgba(168, 66, 18, 0.78), rgba(114, 38, 12, 0.8));
+  color: #fff3d6;
+}
+
+.civ-btn--tactics {
+  border-color: rgba(116, 224, 255, 0.58);
+  background: linear-gradient(180deg, rgba(28, 84, 126, 0.82), rgba(18, 54, 86, 0.88));
+  color: #e6f7ff;
+}
+
+.civ-btn--tactics:hover:not(:disabled) {
+  border-color: #9be7ff;
+  filter: brightness(1.12);
+}
+
+.vs-speech-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.vs-speech-bubble {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #ffe8b8;
+  line-height: 1.35;
+}
+
+.vs-warn-btn {
+  appearance: none;
+  border: 1px solid #ffd166;
+  background: linear-gradient(180deg, #d9534f, #a32626);
+  color: #fff;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  touch-action: manipulation;
+}
+
+/* 3D City Banners for v2.0 Treasure, Fortification & Warning */
+.city-banner--treasure {
+  background: linear-gradient(180deg, rgba(196, 134, 16, 0.96), rgba(132, 82, 8, 0.96));
+  border-color: #fff0a8;
+  color: #fffbe6;
+  box-shadow: 0 0 14px rgba(255, 214, 79, 0.75);
+}
+
+.city-banner--fortified {
+  border-color: #74e0ff !important;
+  box-shadow: 0 0 12px rgba(84, 212, 255, 0.7);
+}
+
+.city-banner--warning {
+  background: linear-gradient(180deg, rgba(214, 76, 26, 0.96), rgba(148, 34, 14, 0.96)) !important;
+  border-color: #ffe27a !important;
+  box-shadow: 0 0 16px rgba(255, 120, 42, 0.85);
+  animation: duelPulse 1.1s ease-in-out infinite;
+}
+
+/* Tactics Modal Cards */
+.tactic-active-strip {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(24, 74, 114, 0.52);
+  border: 1px solid rgba(116, 224, 255, 0.48);
+  font-size: 12.5px;
+  color: #dff5ff;
+}
+
+.tactics-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.tactic-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 12px;
+  background: rgba(14, 30, 48, 0.9);
+  border: 1.5px solid rgba(210, 174, 102, 0.42);
+}
+
+.tactic-card--disabled {
+  opacity: 0.72;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.tactic-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.tactic-emoji {
+  font-size: 28px;
+  line-height: 1;
+}
+
+.tactic-name {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #fff6de;
+}
+
+.tactic-summary {
+  font-size: 12px;
+  font-weight: 700;
+  color: #7ee8ff;
+}
+
+.tactic-detail {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #cfdbe8;
+  flex: 1;
+}
+
+.tactic-select {
+  margin-top: 0;
+  font-size: 12px;
+  padding: 7px 10px;
+}
+
+.tactic-use-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+/* Mobile: show slim VS Tug-of-War & position map remote cleanly below it */
+@media (max-width: 960px) {
+  .mission-bar.mission-bar--vs {
+    display: flex;
+    top: calc(var(--topbar-bottom, 165px) + 5px);
+    left: 8px;
+    right: 8px;
+    transform: none;
+    min-width: 0;
+    width: auto;
+    padding: 6px 10px;
+    gap: 4px;
+    border-radius: 10px;
+    z-index: 26;
+  }
+
+  .mission-bar.mission-bar--vs .vs-hint-row {
+    display: none;
+  }
+
+  .mission-bar.mission-bar--vs .vs-speech-bubble {
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .map-remote {
+    top: calc(var(--hud-top-stack, var(--topbar-bottom, 172px)) + 6px);
+  }
+
+  .tactics-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -39,6 +39,9 @@ export interface GameVisualState {
   aiCapitalId?: string | null;
   aiEmpireColor?: EmpireColorPreset | null;
   aiGeneralEmoji?: string;
+  treasureCityIds?: string[];
+  fortifiedCityIds?: Record<string, number>;
+  telegraphedCityId?: string | null;
 }
 
 interface CityBanner {
@@ -696,6 +699,10 @@ export class HexMapScene {
       this.cityBorderMesh.visible = !isPlayMode && this.userBordersVisible;
     }
 
+    const treasureSet = new Set(visual.treasureCityIds || []);
+    const fortMap = visual.fortifiedCityIds || {};
+    const teleId = visual.telegraphedCityId || null;
+
     for (const b of this.cityBanners) {
       const vis = visual.visibilityMap.get(b.city.id) || 'fogged';
       b.el.classList.remove(
@@ -705,7 +712,10 @@ export class HexMapScene {
         'city-banner--locked',
         'city-banner--ai-owned',
         'city-banner--ai-frontier',
-        'city-banner--ai-capital'
+        'city-banner--ai-capital',
+        'city-banner--treasure',
+        'city-banner--fortified',
+        'city-banner--warning'
       );
 
       if (!isPlayMode) {
@@ -713,12 +723,19 @@ export class HexMapScene {
         continue;
       }
 
+      const isTreasure = treasureSet.has(b.city.id);
+      const fortTurns = fortMap[b.city.id] ?? 0;
+      const isWarning = b.city.id === teleId;
+
       if (vis === 'owned') {
         const trait = getCityTrait(b.city.id);
         const isCap = b.city.id === visual.capitalId;
         b.el.classList.add('city-banner--owned');
         if (isCap) b.el.classList.add('city-banner--capital');
-        b.el.innerHTML = `<span class="city-emoji">${isCap ? '⭐' : trait.emoji}</span><span class="city-name">${b.city.shortName}</span>`;
+        if (fortTurns > 0) b.el.classList.add('city-banner--fortified');
+        if (isWarning) b.el.classList.add('city-banner--warning');
+        const prefix = isWarning ? '⚠️' : fortTurns > 0 ? '🛡️' : isCap ? '⭐' : trait.emoji;
+        b.el.innerHTML = `<span class="city-emoji">${prefix}</span><span class="city-name">${b.city.shortName}</span>`;
       } else if (vis === 'ai_frontier') {
         const isAiCap = b.city.id === visual.aiCapitalId;
         b.el.classList.add('city-banner--ai-frontier');
@@ -731,10 +748,15 @@ export class HexMapScene {
         b.el.innerHTML = `<span class="city-emoji">${isAiCap ? `${visual.aiGeneralEmoji || '🏴'}` : '🚩'}</span><span class="city-name">${b.city.shortName}</span>`;
       } else if (vis === 'frontier') {
         b.el.classList.add('city-banner--frontier');
-        b.el.innerHTML = `<span class="city-emoji">🧭</span><span class="city-name">${b.city.shortName}</span>`;
+        if (isTreasure) b.el.classList.add('city-banner--treasure');
+        b.el.innerHTML = `<span class="city-emoji">${isTreasure ? '🎁' : '🧭'}</span><span class="city-name">${b.city.shortName}</span>`;
       } else if (vis === 'locked_sea') {
         b.el.classList.add('city-banner--locked');
         b.el.innerHTML = `<span class="city-emoji">⛵</span><span class="city-name">${b.city.shortName}</span>`;
+      } else if (isTreasure) {
+        // Reveal glittering 🎁 Treasure Hubs through the fog so both sides race for them!
+        b.el.classList.add('city-banner--treasure');
+        b.el.innerHTML = `<span class="city-emoji">🎁</span><span class="city-name">${b.city.shortName}</span>`;
       }
     }
 
@@ -1380,7 +1402,8 @@ export class HexMapScene {
 
       if (isGame && this.gameVisual) {
         const vis = this.gameVisual.visibilityMap.get(banner.city.id) || 'fogged';
-        if (vis === 'fogged') {
+        const isTreasure = this.gameVisual.treasureCityIds?.includes(banner.city.id) ?? false;
+        if (vis === 'fogged' && !isTreasure) {
           banner.el.style.display = 'none';
           continue;
         }

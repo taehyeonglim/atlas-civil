@@ -84,6 +84,51 @@ export const VS_TARGET_PRESETS = [
   { count: 85, emoji: '👑', label: '대통일전', sub: '한반도 과반수 85곳 차지' },
 ] as const;
 
+export type VsTacticId = 'express_ep' | 'fortify_city' | 'beacon_freeze';
+
+export interface VsTacticDef {
+  id: VsTacticId;
+  emoji: string;
+  name: string;
+  costGold: number;
+  summary: string;
+  detail: string;
+}
+
+export const VS_TACTICS: VsTacticDef[] = [
+  {
+    id: 'express_ep',
+    emoji: '🐎',
+    name: '급행 개척단 파견',
+    costGold: 30,
+    summary: '즉시 ⚡개척력 +22 충전',
+    detail: '남는 황금으로 빠른 말과 수레를 보내 이번 턴에 도시를 더 넓혀요!',
+  },
+  {
+    id: 'fortify_city',
+    emoji: '🛡️',
+    name: '철벽 성곽 쌓기',
+    costGold: 35,
+    summary: '내 도시 1곳 3턴간 철벽 보호',
+    detail: 'AI 장군이 노리는(⚠️) 접경 도시에 튼튼한 성벽을 쌓아 3턴 동안 공격을 막아요!',
+  },
+  {
+    id: 'beacon_freeze',
+    emoji: '❄️',
+    name: '봉화대 교란 작전',
+    costGold: 45,
+    summary: '다음 1턴 AI 진격 멈춤 (쿨타임 3턴)',
+    detail: '짙은 안개와 봉화대 신호로 AI 장군이 다음 1턴 동안 땅을 넓히지 못하게 묶어요!',
+  },
+];
+
+export interface VsTacticResult {
+  ok: boolean;
+  tacticId: VsTacticId;
+  message: string;
+  targetCityId?: string;
+}
+
 export interface VsConquestOutcome {
   city: CityMeta;
   wasAiOwned: boolean;
@@ -91,6 +136,10 @@ export interface VsConquestOutcome {
   epSpent: number;
   bonusGold: number;
   bonusStars: number;
+  treasureRewardText: string | null;
+  comboStreak: number;
+  comboFeverTriggered: boolean;
+  newlyMasteredProvince: string | null;
   winner: 'player' | 'ai' | null;
   winReason: 'target_cities' | 'capital_capture' | null;
 }
@@ -103,7 +152,11 @@ export interface AiChallengeEvent {
 export interface VsTurnOutcome {
   playerYields: TurnYieldInfo;
   aiExpandedCities: CityMeta[];
+  aiClaimedTreasure: CityMeta | null;
+  aiWasFrozen: boolean;
+  telegraphedCity: CityMeta | null;
   pendingChallenge: AiChallengeEvent | null;
+  aiSpeech: string;
   winner: 'player' | 'ai' | null;
   winReason: 'target_cities' | 'capital_capture' | null;
 }
@@ -134,6 +187,49 @@ function hexDist(a: CityMeta, b: CityMeta): number {
   return (Math.abs(dq) + Math.abs(dr) + Math.abs(ds)) / 2;
 }
 
+type SpeechEvent =
+  | 'start'
+  | 'expand'
+  | 'treasure'
+  | 'telegraph'
+  | 'frozen'
+  | 'defended'
+  | 'duel_lost';
+
+function getGeneralSpeech(diff: VsDifficulty, ev: SpeechEvent, cityName?: string): string {
+  const c = cityName || '이웃 도시';
+  const lines: Record<VsDifficulty, Record<SpeechEvent, string>> = {
+    turtle: {
+      start: '허허, 천천히 걸어도 결국 거북이가 이기는 법이지~ 🐢',
+      expand: `차근차근 ${c}까지 영토를 넓혔단다! 서두르지 말자구~`,
+      treasure: `오호! ${c}의 🎁 보물 상자를 내가 먼저 찾았네!`,
+      telegraph: `허허, 다음 턴엔 '${c}'에 지리 퀴즈 도전장을 보내볼까나? ⚠️`,
+      frozen: '어라, 봉화대 안개 때문에 한 턴 쉬어가야겠군... ❄️',
+      defended: `대단한걸! '${c}' 지리를 정말 잘 알고 있구나! 🛡️`,
+      duel_lost: `아이고, '${c}'을(를) 빼앗겼네! 그래도 끝까지 가볼 테야!`,
+    },
+    tiger: {
+      start: '어흥! 한반도 최고의 지리 대결, 호랑이 장군이 간다! 🐯',
+      expand: `어흥! ${c}은(는) 이제 호랑이 장군님 땅이다!`,
+      treasure: `크하하! ${c}의 🎁 보물은 호랑이 장군이 먼저 접수했다!`,
+      telegraph: `어흥! 다음 턴엔 네 땅 '${c}'에 정면 승부를 걸겠다! 준비해라! ⚠️`,
+      frozen: '크으윽! 봉화대 교란 작전에 걸려 이번 턴은 발이 묶였다! ❄️',
+      defended: `꽤 하는군! '${c}'을(를) 지켜내다니 다음엔 더 세게 갈 테다! 🛡️`,
+      duel_lost: `으르렁! '${c}'을(를) 빼앗기다니... 곧 반격하겠다!`,
+    },
+    eagle: {
+      start: '하늘 위에서 한반도를 내려다본다. 독수리 장군과 겨뤄볼 테냐! 🦅',
+      expand: `날카로운 눈으로 ${c} 요충지를 먼저 선점했다!`,
+      treasure: `역시 내가 빨랐다! ${c}의 🎁 보물 유적은 내 차지다!`,
+      telegraph: `빈틈 포착! 다음 턴에 '${c}'으로 급습하겠다! 막아보아라! ⚠️`,
+      frozen: '치밀한 봉화대 작전이군... 이번 턴은 숨을 고르겠다! ❄️',
+      defended: `훌륭한 방어군! '${c}'의 지식을 꿰뚫고 있구나! 🛡️`,
+      duel_lost: `흥, '${c}'을(를) 내어주었지만 전쟁은 아직 끝나지 않았다!`,
+    },
+  };
+  return lines[diff][ev];
+}
+
 export class VsEngine {
   private readonly base: GameEngine;
   private state: SavedVsState | null = null;
@@ -141,6 +237,67 @@ export class VsEngine {
   constructor(base: GameEngine) {
     this.base = base;
     this.state = loadSavedVsGame();
+    this.ensureV2Fields();
+  }
+
+  private ensureV2Fields(): void {
+    if (!this.state) return;
+    if (!Array.isArray(this.state.treasureCityIds)) {
+      this.state.treasureCityIds = this.pickTreasureCities(
+        this.state.playerCapitalId,
+        this.state.aiCapitalId,
+        new Set([...this.state.playerCityIds, ...this.state.aiCityIds])
+      );
+    }
+    if (!this.state.fortifiedCities || typeof this.state.fortifiedCities !== 'object') {
+      this.state.fortifiedCities = {};
+    }
+    if (typeof this.state.aiFrozenTurns !== 'number') this.state.aiFrozenTurns = 0;
+    if (typeof this.state.freezeCooldown !== 'number') this.state.freezeCooldown = 0;
+    if (this.state.telegraphedTargetId === undefined) this.state.telegraphedTargetId = null;
+    if (typeof this.state.quizStreak !== 'number') this.state.quizStreak = 0;
+    if (!Array.isArray(this.state.claimedProvinces)) this.state.claimedProvinces = [];
+    if (!this.state.lastAiLine) {
+      this.state.lastAiLine = getGeneralSpeech(this.state.difficulty, 'start');
+    }
+  }
+
+  private pickTreasureCities(
+    pCapId: string,
+    aiCapId: string,
+    occupied: Set<string>
+  ): string[] {
+    const pCap = this.base.cityMap.get(pCapId);
+    const aiCap = this.base.cityMap.get(aiCapId);
+    if (!pCap || !aiCap) return [];
+
+    // Filter mainland neutral cities reasonably between both capitals
+    const candidates = this.base.cities.filter((c) => {
+      if (occupied.has(c.id)) return false;
+      if (c.province === '제주특별자치도' || c.id === '경상북도_울릉군') return false;
+      const dP = hexDist(c, pCap);
+      const dA = hexDist(c, aiCap);
+      return dP >= 4 && dA >= 4;
+    });
+
+    // Prefer middle-ground cities where |dP - dA| is small, plus slight randomness
+    const scored = candidates
+      .map((c) => {
+        const dP = hexDist(c, pCap);
+        const dA = hexDist(c, aiCap);
+        const balance = Math.abs(dP - dA);
+        return { city: c, score: -balance * 1.4 + (4 - c.tier) * 0.8 + Math.random() * 5.0 };
+      })
+      .sort((a, b) => b.score - a.score);
+
+    const chosen: CityMeta[] = [];
+    for (const item of scored) {
+      if (chosen.length >= 5) break;
+      if (chosen.every((other) => hexDist(other, item.city) >= 5)) {
+        chosen.push(item.city);
+      }
+    }
+    return chosen.map((c) => c.id);
   }
 
   public getState(): SavedVsState | null {
@@ -209,6 +366,11 @@ export class VsEngine {
     }
 
     const aiUnlockedTechs: TechId[] = [];
+    const treasureCityIds = this.pickTreasureCities(
+      opts.playerCapitalId,
+      aiCapitalId,
+      new Set([opts.playerCapitalId, aiCapitalId])
+    );
 
     this.state = {
       version: 1,
@@ -234,6 +396,14 @@ export class VsEngine {
       defensesWon: 0,
       winner: null,
       winReason: null,
+      treasureCityIds,
+      fortifiedCities: {},
+      aiFrozenTurns: 0,
+      freezeCooldown: 0,
+      telegraphedTargetId: null,
+      quizStreak: 0,
+      claimedProvinces: [],
+      lastAiLine: getGeneralSpeech(opts.difficulty, 'start'),
       updatedAt: new Date().toISOString(),
     };
 
@@ -260,6 +430,119 @@ export class VsEngine {
       if (this.state.gold >= tech.costGold) count++;
     }
     return count;
+  }
+
+  public getAvailableTacticsCount(): number {
+    if (!this.state || this.state.winner) return 0;
+    let count = 0;
+    if (this.state.gold >= 30) count++;
+    if (this.state.gold >= 35 && this.getFortifiablePlayerCities().length > 0) count++;
+    if (this.state.gold >= 45 && (this.state.freezeCooldown ?? 0) === 0 && (this.state.aiFrozenTurns ?? 0) === 0) {
+      count++;
+    }
+    return count;
+  }
+
+  /**
+   * Returns player-owned cities that can be fortified (prioritizing telegraphed / border cities).
+   */
+  public getFortifiablePlayerCities(): CityMeta[] {
+    if (!this.state) return [];
+    const fort = this.state.fortifiedCities ?? {};
+    const aiSet = new Set(this.state.aiCityIds);
+    const teleId = this.state.telegraphedTargetId;
+
+    const borderIds = new Set<string>();
+    for (const pid of this.state.playerCityIds) {
+      for (const nb of this.base.landAdjacency.get(pid) || []) {
+        if (aiSet.has(nb)) {
+          borderIds.add(pid);
+          break;
+        }
+      }
+    }
+
+    return this.state.playerCityIds
+      .filter((id) => (fort[id] ?? 0) <= 0)
+      .map((id) => this.base.cityMap.get(id))
+      .filter((c): c is CityMeta => Boolean(c))
+      .sort((a, b) => {
+        if (a.id === teleId) return -1;
+        if (b.id === teleId) return 1;
+        const aB = borderIds.has(a.id) ? 0 : 1;
+        const bB = borderIds.has(b.id) ? 0 : 1;
+        if (aB !== bB) return aB - bB;
+        return a.tier - b.tier;
+      });
+  }
+
+  public useTacticalSkill(tacticId: VsTacticId, targetCityId?: string): VsTacticResult {
+    if (!this.state || this.state.winner) {
+      return { ok: false, tacticId, message: '진행 중인 대결이 없어요.' };
+    }
+    this.ensureV2Fields();
+    const def = VS_TACTICS.find((t) => t.id === tacticId);
+    if (!def) return { ok: false, tacticId, message: '알 수 없는 전술이에요.' };
+    if (this.state.gold < def.costGold) {
+      return { ok: false, tacticId, message: `황금이 부족해요 (필요 💰${def.costGold}).` };
+    }
+
+    if (tacticId === 'express_ep') {
+      this.state.gold -= def.costGold;
+      this.state.ep += 22;
+      this.state.updatedAt = new Date().toISOString();
+      this.persist();
+      return { ok: true, tacticId, message: '🐎 급행 개척단 도착! ⚡개척력 +22 충전!' };
+    }
+
+    if (tacticId === 'fortify_city') {
+      const candidates = this.getFortifiablePlayerCities();
+      const chosenId =
+        targetCityId && this.state.playerCityIds.includes(targetCityId)
+          ? targetCityId
+          : candidates[0]?.id;
+      if (!chosenId) {
+        return { ok: false, tacticId, message: '성벽을 쌓을 도시가 없어요.' };
+      }
+      const city = this.base.cityMap.get(chosenId);
+      this.state.gold -= def.costGold;
+      this.state.fortifiedCities![chosenId] = 3;
+      if (this.state.telegraphedTargetId === chosenId) {
+        this.state.telegraphedTargetId = null;
+      }
+      this.state.updatedAt = new Date().toISOString();
+      this.persist();
+      return {
+        ok: true,
+        tacticId,
+        targetCityId: chosenId,
+        message: `🛡️ ${city?.shortName ?? '도시'}에 철벽 성곽 완성! 3턴 동안 공격을 막아줘요!`,
+      };
+    }
+
+    if (tacticId === 'beacon_freeze') {
+      if ((this.state.freezeCooldown ?? 0) > 0 || (this.state.aiFrozenTurns ?? 0) > 0) {
+        return {
+          ok: false,
+          tacticId,
+          message: `봉화대 재정비 중이에요 (${this.state.freezeCooldown}턴 후 가능).`,
+        };
+      }
+      this.state.gold -= def.costGold;
+      this.state.aiFrozenTurns = 1;
+      this.state.freezeCooldown = 3;
+      this.state.telegraphedTargetId = null;
+      this.state.lastAiLine = getGeneralSpeech(this.state.difficulty, 'frozen');
+      this.state.updatedAt = new Date().toISOString();
+      this.persist();
+      return {
+        ok: true,
+        tacticId,
+        message: `❄️ 봉화대 교란 성공! 다음 턴 ${this.getGeneral().name}의 진격이 멈춰요!`,
+      };
+    }
+
+    return { ok: false, tacticId, message: '실행할 수 없어요.' };
   }
 
   public unlockTech(techId: TechId): boolean {
@@ -519,14 +802,69 @@ export class VsEngine {
     };
   }
 
+  private claimPlayerTreasure(cityId: string): string | null {
+    if (!this.state?.treasureCityIds) return null;
+    if (!this.state.treasureCityIds.includes(cityId)) return null;
+    this.state.treasureCityIds = this.state.treasureCityIds.filter((id) => id !== cityId);
+
+    // 30% chance to grant a free unresearched tech if available, otherwise huge EP+Gold boost!
+    const nextTech = TECH_TREE.find(
+      (t) => !this.hasTech(t.id) && (!t.requires || this.hasTech(t.requires))
+    );
+    if (nextTech && Math.random() < 0.35) {
+      this.state.unlockedTechs.push(nextTech.id);
+      this.state.stars += 4;
+      return `🎁 보물 유적 발견! '${nextTech.emoji} ${nextTech.name}' 무료 습득 (+⭐4)!`;
+    }
+
+    this.state.ep += 20;
+    this.state.gold += 25;
+    this.state.stars += 3;
+    return '🎁 보물 유적 발견! ⚡개척력 +20 · 💰황금 +25 · ⭐+3!';
+  }
+
+  private checkPlayerProvinceMastery(city: CityMeta): string | null {
+    if (!this.state) return null;
+    this.ensureV2Fields();
+    if (this.state.claimedProvinces!.includes(city.province)) return null;
+    const provCities = this.base.provincesMap.get(city.province) || [];
+    if (provCities.length < 2) return null; // Only multi-city provinces award regional mastery
+    const ownedSet = new Set(this.state.playerCityIds);
+    if (provCities.every((id) => ownedSet.has(id))) {
+      this.state.claimedProvinces!.push(city.province);
+      this.state.ep += 30;
+      this.state.gold += 35;
+      this.state.stars += 5;
+      return city.province;
+    }
+    return null;
+  }
+
+  private applyQuizStreak(solvedQuiz: boolean): { streak: number; fever: boolean } {
+    if (!this.state) return { streak: 0, fever: false };
+    this.ensureV2Fields();
+    if (!solvedQuiz) {
+      this.state.quizStreak = 0;
+      return { streak: 0, fever: false };
+    }
+    this.state.quizStreak = (this.state.quizStreak ?? 0) + 1;
+    const fever = this.state.quizStreak > 0 && this.state.quizStreak % 3 === 0;
+    if (fever) {
+      this.state.ep += 14;
+      this.state.stars += 3;
+    }
+    return { streak: this.state.quizStreak, fever };
+  }
+
   /**
-   * Neutral city conquest (same gentle quiz bonus system as solo mode)
+   * Neutral city conquest (same gentle quiz bonus system as solo mode + v2.0 treasure, combo & province mastery)
    */
   public conquerNeutralCity(
     cityId: string,
     mode: 'quiz_no_hint' | 'quiz_with_hint' | 'normal'
   ): VsConquestOutcome | null {
     if (!this.state || this.state.winner) return null;
+    this.ensureV2Fields();
     if (this.state.playerCityIds.includes(cityId) || this.state.aiCityIds.includes(cityId)) {
       return null;
     }
@@ -559,6 +897,10 @@ export class VsEngine {
     this.state.stars += bonusStars;
     this.base.recordSharedDiscovery(cityId, mode !== 'normal');
 
+    const treasureRewardText = this.claimPlayerTreasure(cityId);
+    const { streak, fever } = this.applyQuizStreak(mode !== 'normal');
+    const newlyMasteredProvince = this.checkPlayerProvinceMastery(city);
+
     this.checkTargetWinner();
     this.state.updatedAt = new Date().toISOString();
     this.persist();
@@ -570,6 +912,10 @@ export class VsEngine {
       epSpent,
       bonusGold,
       bonusStars,
+      treasureRewardText,
+      comboStreak: streak,
+      comboFeverTriggered: fever,
+      newlyMasteredProvince,
       winner: this.state.winner,
       winReason: this.state.winReason,
     };
@@ -580,6 +926,7 @@ export class VsEngine {
    */
   public resolvePlayerDuel(cityId: string, playerWon: boolean): VsConquestOutcome | null {
     if (!this.state || this.state.winner) return null;
+    this.ensureV2Fields();
     if (!this.state.aiCityIds.includes(cityId)) return null;
 
     const city = this.base.cityMap.get(cityId);
@@ -590,9 +937,10 @@ export class VsEngine {
     this.state.quizTotalCount += isAiCapital ? 2 : 1;
 
     if (!playerWon) {
-      // Gentle skirmish penalty on failed duel
+      // Gentle skirmish penalty on failed duel + reset combo streak
       const penalty = Math.min(this.state.ep, 5);
       this.state.ep -= penalty;
+      this.state.quizStreak = 0;
       this.state.updatedAt = new Date().toISOString();
       this.persist();
       return null;
@@ -611,6 +959,10 @@ export class VsEngine {
     this.state.stars += bonusStars;
     this.base.recordSharedDiscovery(cityId, true);
 
+    const { streak, fever } = this.applyQuizStreak(true);
+    const newlyMasteredProvince = this.checkPlayerProvinceMastery(city);
+    this.state.lastAiLine = getGeneralSpeech(this.state.difficulty, 'duel_lost', city.shortName);
+
     if (isAiCapital) {
       this.state.winner = 'player';
       this.state.winReason = 'capital_capture';
@@ -628,24 +980,62 @@ export class VsEngine {
       epSpent,
       bonusGold,
       bonusStars,
+      treasureRewardText: null,
+      comboStreak: streak,
+      comboFeverTriggered: fever,
+      newlyMasteredProvince,
       winner: this.state.winner,
       winReason: this.state.winReason,
     };
   }
 
   /**
-   * Advances 1 turn: harvests player yields, executes AI expansion, and optionally triggers
-   * a fair 1-question Player Defense Quiz if the AI challenges a player border city.
+   * Advances 1 turn: harvests player yields, ticks fortifications/cooldowns, executes AI expansion
+   * (racing for treasure hubs!), and resolves telegraphed border challenges fairly.
    */
   public nextTurn(): VsTurnOutcome | null {
     if (!this.state || this.state.winner) return null;
+    this.ensureV2Fields();
 
     const playerYields = this.getTurnYields();
     this.state.turn += 1;
     this.state.ep += playerYields.epPerTurn;
     this.state.gold += playerYields.goldPerTurn;
 
+    // Tick fortification timers & freeze cooldown
+    const nextFort: Record<string, number> = {};
+    for (const [cid, turnsLeft] of Object.entries(this.state.fortifiedCities || {})) {
+      if (turnsLeft > 1 && this.state.playerCityIds.includes(cid)) {
+        nextFort[cid] = turnsLeft - 1;
+      }
+    }
+    this.state.fortifiedCities = nextFort;
+    if ((this.state.freezeCooldown ?? 0) > 0) {
+      this.state.freezeCooldown = Math.max(0, (this.state.freezeCooldown ?? 0) - 1);
+    }
+
     const gen = this.getGeneral();
+
+    // If AI was frozen by Beacon Freeze tactic, skip AI expansion & attack this turn!
+    if ((this.state.aiFrozenTurns ?? 0) > 0) {
+      this.state.aiFrozenTurns = Math.max(0, (this.state.aiFrozenTurns ?? 0) - 1);
+      const speech = getGeneralSpeech(this.state.difficulty, 'frozen');
+      this.state.lastAiLine = speech;
+      this.state.updatedAt = new Date().toISOString();
+      this.persist();
+      return {
+        playerYields,
+        aiExpandedCities: [],
+        aiClaimedTreasure: null,
+        aiWasFrozen: true,
+        telegraphedCity: null,
+        pendingChallenge: null,
+        aiSpeech: speech,
+        winner: this.state.winner,
+        winReason: this.state.winReason,
+      };
+    }
+
     const aiEpGain = Math.round(
       gen.aiBaseEpPerTurn + this.state.aiCityIds.length * gen.aiEpPerCity
     );
@@ -657,29 +1047,34 @@ export class VsEngine {
     }
 
     const aiExpandedCities: CityMeta[] = [];
+    let aiClaimedTreasure: CityMeta | null = null;
     const playerSet = new Set(this.state.playerCityIds);
     const aiSet = new Set(this.state.aiCityIds);
+    const treasureSet = new Set(this.state.treasureCityIds || []);
     const playerCap = this.base.cityMap.get(this.state.playerCapitalId);
 
-    // 1. AI expands into neutral adjacent cities
+    // 1. AI expands into neutral adjacent cities (strongly drawn to 🎁 Treasure Hubs!)
     for (let step = 0; step < gen.maxExpansionsPerTurn; step++) {
       if (this.state.winner) break;
       const candidates = this.getAiNeutralCandidates(aiSet, playerSet);
       if (candidates.length === 0) break;
 
-      // Score candidates: prefer major hubs + slightly towards map center / player
       candidates.sort((a, b) => {
         const ca = this.base.cityMap.get(a);
         const cb = this.base.cityMap.get(b);
         if (!ca || !cb) return 0;
+        const treasA = treasureSet.has(a) ? 7.5 : 0;
+        const treasB = treasureSet.has(b) ? 7.5 : 0;
         const scoreA =
+          treasA +
           (4 - ca.tier) * 2.2 -
           (playerCap ? hexDist(ca, playerCap) * 0.08 : 0) +
-          Math.random() * 2.4;
+          Math.random() * 2.2;
         const scoreB =
+          treasB +
           (4 - cb.tier) * 2.2 -
           (playerCap ? hexDist(cb, playerCap) * 0.08 : 0) +
-          Math.random() * 2.4;
+          Math.random() * 2.2;
         return scoreB - scoreA;
       });
 
@@ -694,34 +1089,71 @@ export class VsEngine {
       aiSet.add(pickId);
       aiExpandedCities.push(pickCity);
 
+      if (treasureSet.has(pickId)) {
+        treasureSet.delete(pickId);
+        this.state.treasureCityIds = (this.state.treasureCityIds || []).filter((id) => id !== pickId);
+        this.state.aiEp += 18;
+        aiClaimedTreasure = pickCity;
+      }
+
       this.checkTargetWinner();
     }
 
-    // 2. If match not over, check if AI touches any non-capital player border city to challenge
-    let pendingChallenge: AiChallengeEvent | null = null;
-    if (!this.state.winner && this.state.aiEp >= 14) {
-      const borderPlayerCities: CityMeta[] = [];
-      for (const aiId of aiSet) {
-        for (const nb of this.base.landAdjacency.get(aiId) || []) {
-          if (!playerSet.has(nb)) continue;
-          // Protect player capital unless it is the very last city
-          if (nb === this.state.playerCapitalId && this.state.playerCityIds.length > 1) {
-            continue;
-          }
-          const c = this.base.cityMap.get(nb);
-          if (c && !borderPlayerCities.some((x) => x.id === c.id)) {
-            borderPlayerCities.push(c);
-          }
+    // 2. Telegraphed Attack & Defense Challenge system
+    // Collect currently exposed, unfortified player border cities
+    const borderPlayerCities: CityMeta[] = [];
+    for (const aiId of aiSet) {
+      for (const nb of this.base.landAdjacency.get(aiId) || []) {
+        if (!playerSet.has(nb)) continue;
+        if ((this.state.fortifiedCities?.[nb] ?? 0) > 0) continue; // Protected by 🛡️ Fortification!
+        if (nb === this.state.playerCapitalId && this.state.playerCityIds.length > 1) continue;
+        const c = this.base.cityMap.get(nb);
+        if (c && !borderPlayerCities.some((x) => x.id === c.id)) {
+          borderPlayerCities.push(c);
         }
       }
+    }
 
-      if (borderPlayerCities.length > 0 && Math.random() < gen.attackChance) {
+    let pendingChallenge: AiChallengeEvent | null = null;
+    let telegraphedCity: CityMeta | null = null;
+
+    if (!this.state.winner) {
+      const prevTeleId = this.state.telegraphedTargetId;
+      this.state.telegraphedTargetId = null;
+
+      // If AI telegraphed a city last turn and it is STILL exposed & unfortified, execute the challenge now!
+      if (prevTeleId && borderPlayerCities.some((c) => c.id === prevTeleId)) {
+        const target = this.base.cityMap.get(prevTeleId)!;
+        this.state.aiEp = Math.max(0, this.state.aiEp - 12);
+        pendingChallenge = { targetCity: target, general: gen };
+      } else if (
+        borderPlayerCities.length > 0 &&
+        this.state.aiEp >= 12 &&
+        Math.random() < Math.min(0.85, gen.attackChance + 0.2)
+      ) {
+        // Telegraph 1 turn ahead so player can fortify (🛡️), counter-duel (⚔️), or prepare!
         const target =
           borderPlayerCities[Math.floor(Math.random() * borderPlayerCities.length)];
-        this.state.aiEp = Math.max(0, this.state.aiEp - 14);
-        pendingChallenge = { targetCity: target, general: gen };
+        this.state.telegraphedTargetId = target.id;
+        telegraphedCity = target;
       }
     }
+
+    let aiSpeech: string;
+    if (aiClaimedTreasure) {
+      aiSpeech = getGeneralSpeech(this.state.difficulty, 'treasure', aiClaimedTreasure.shortName);
+    } else if (telegraphedCity) {
+      aiSpeech = getGeneralSpeech(this.state.difficulty, 'telegraph', telegraphedCity.shortName);
+    } else if (aiExpandedCities.length > 0) {
+      aiSpeech = getGeneralSpeech(
+        this.state.difficulty,
+        'expand',
+        aiExpandedCities.map((c) => c.shortName).join('·')
+      );
+    } else {
+      aiSpeech = this.state.lastAiLine || getGeneralSpeech(this.state.difficulty, 'start');
+    }
+    this.state.lastAiLine = aiSpeech;
 
     this.state.updatedAt = new Date().toISOString();
     this.persist();
@@ -729,7 +1161,11 @@ export class VsEngine {
     return {
       playerYields,
       aiExpandedCities,
+      aiClaimedTreasure,
+      aiWasFrozen: false,
+      telegraphedCity,
       pendingChallenge,
+      aiSpeech,
       winner: this.state.winner,
       winReason: this.state.winReason,
     };
@@ -745,12 +1181,24 @@ export class VsEngine {
     defended: boolean;
     bonusGold: number;
     bonusStars: number;
+    comboStreak: number;
+    comboFeverTriggered: boolean;
     winner: 'player' | 'ai' | null;
     winReason: 'target_cities' | 'capital_capture' | null;
   } {
     if (!this.state) {
-      return { defended: true, bonusGold: 0, bonusStars: 0, winner: null, winReason: null };
+      return {
+        defended: true,
+        bonusGold: 0,
+        bonusStars: 0,
+        comboStreak: 0,
+        comboFeverTriggered: false,
+        winner: null,
+        winReason: null,
+      };
     }
+    this.ensureV2Fields();
+    const city = this.base.cityMap.get(cityId);
 
     this.state.quizTotalCount += 1;
     if (defended) {
@@ -759,18 +1207,23 @@ export class VsEngine {
       this.state.gold += 15;
       this.state.stars += 2;
       this.base.recordSharedDiscovery(cityId, true);
+      const { streak, fever } = this.applyQuizStreak(true);
+      this.state.lastAiLine = getGeneralSpeech(this.state.difficulty, 'defended', city?.shortName);
       this.state.updatedAt = new Date().toISOString();
       this.persist();
       return {
         defended: true,
         bonusGold: 15,
         bonusStars: 2,
+        comboStreak: streak,
+        comboFeverTriggered: fever,
         winner: this.state.winner,
         winReason: this.state.winReason,
       };
     }
 
-    // Defense failed -> city transfers to AI
+    // Defense failed -> city transfers to AI & reset combo
+    this.state.quizStreak = 0;
     this.state.playerCityIds = this.state.playerCityIds.filter((id) => id !== cityId);
     if (!this.state.aiCityIds.includes(cityId)) {
       this.state.aiCityIds.push(cityId);
@@ -789,6 +1242,8 @@ export class VsEngine {
       defended: false,
       bonusGold: 0,
       bonusStars: 0,
+      comboStreak: 0,
+      comboFeverTriggered: false,
       winner: this.state.winner,
       winReason: this.state.winReason,
     };

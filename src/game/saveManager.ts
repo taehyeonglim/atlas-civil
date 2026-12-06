@@ -30,6 +30,15 @@ export interface SavedVsState {
   defensesWon: number;
   winner: 'player' | 'ai' | null;
   winReason: 'target_cities' | 'capital_capture' | null;
+  // v2.0 gameplay upgrades (optional for backward compatibility with existing saves)
+  treasureCityIds?: string[];
+  fortifiedCities?: Record<string, number>;
+  aiFrozenTurns?: number;
+  freezeCooldown?: number;
+  telegraphedTargetId?: string | null;
+  quizStreak?: number;
+  claimedProvinces?: string[];
+  lastAiLine?: string;
   updatedAt: string;
 }
 

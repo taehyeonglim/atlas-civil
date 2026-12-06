@@ -14,9 +14,11 @@ import {
 import {
   AI_GENERALS,
   AiChallengeEvent,
+  VS_TACTICS,
   VS_TARGET_PRESETS,
   VsConquestOutcome,
   VsEngine,
+  VsTacticId,
 } from '../game/vsEngine';
 import { CityMeta, TerrainType } from '../types';
 
@@ -1683,6 +1685,14 @@ export class GameModals {
           `보너스 💰+${res.bonusGold} ⭐+${res.bonusStars}을 받았어요!`,
           'success'
         );
+        if (res.comboFeverTriggered) {
+          soundEngine.playComboFever();
+          this.showToast(
+            `🔥 ${res.comboStreak}연속 지리 박사 피버!`,
+            `보너스 ⚡개척력 +14 · ⭐별 +3 즉시 충전!`,
+            'gold'
+          );
+        }
       } else {
         this.showToast(
           `🚩 ${targetCity.name}을(를) 내어주었어요`,
@@ -1842,5 +1852,123 @@ export class GameModals {
     this.overlay.querySelector('#btn-vs-change')?.addEventListener('click', () => {
       this.openVsSetupModal(true);
     });
+  }
+
+  /**
+   * Gold Tactical Skills Modal ('⚡ 전술 작전실'):
+   * Lets players spend surplus Gold on Express EP, Border City Fortification (🛡️), or AI Freeze (❄️).
+   */
+  public openVsTacticsModal(): void {
+    this.clearKeyHandler();
+    const state = this.vsEngine.getState();
+    if (!state || state.winner) return;
+
+    soundEngine.setDucked(true);
+    soundEngine.playModalOpen();
+
+    const mount = () => {
+      const st = this.vsEngine.getState();
+      if (!st) return;
+      const fortCandidates = this.vsEngine.getFortifiablePlayerCities();
+      const teleId = st.telegraphedTargetId;
+      const defaultFortId = fortCandidates[0]?.id ?? '';
+      const freezeCd = st.freezeCooldown ?? 0;
+      const isFrozen = (st.aiFrozenTurns ?? 0) > 0;
+      const activeForts = Object.entries(st.fortifiedCities || {}).filter(([, t]) => t > 0);
+
+      this.overlay.innerHTML = `
+        <div class="modal-card modal-card--wide">
+          <div class="modal-header">
+            <div>
+              <div class="modal-kicker">⚡ 황금 전술 작전실 · AI와 대결</div>
+              <h2 class="modal-title">보유 황금: 💰 ${st.gold} · 개척력: ⚡ ${st.ep}</h2>
+            </div>
+            <button class="modal-close" type="button" aria-label="닫기">✕</button>
+          </div>
+
+          ${
+            activeForts.length > 0
+              ? `<div class="tactic-active-strip">🛡️ 현재 보호 중인 성곽: ${activeForts
+                  .map(([cid, t]) => `<strong>${this.engine.cityMap.get(cid)?.shortName ?? cid}</strong>(${t}턴)`)
+                  .join(' · ')}</div>`
+              : ''
+          }
+
+          <div class="tactics-grid">
+            ${VS_TACTICS.map((tac) => {
+              const enoughGold = st.gold >= tac.costGold;
+              const disabledReason =
+                tac.id === 'fortify_city' && fortCandidates.length === 0
+                  ? '성벽을 쌓을 도시가 없어요'
+                  : tac.id === 'beacon_freeze' && isFrozen
+                    ? '이미 다음 턴 교란이 예약되었어요 ❄️'
+                    : tac.id === 'beacon_freeze' && freezeCd > 0
+                      ? `재사용 대기 중 (${freezeCd}턴 남음)`
+                      : !enoughGold
+                        ? `황금 부족 (💰${tac.costGold} 필요)`
+                        : null;
+
+              const fortSelectHtml =
+                tac.id === 'fortify_city' && fortCandidates.length > 0
+                  ? `<select id="tactic-fort-city" class="form-select tactic-select">
+                      ${fortCandidates
+                        .slice(0, 12)
+                        .map(
+                          (c) =>
+                            `<option value="${c.id}" ${c.id === defaultFortId ? 'selected' : ''}>${
+                              c.id === teleId ? '⚠️ [공격 예고] ' : ''
+                            }${c.province} ${c.name}</option>`
+                        )
+                        .join('')}
+                     </select>`
+                  : '';
+
+              return `
+                <div class="tactic-card ${disabledReason ? 'tactic-card--disabled' : ''}">
+                  <div class="tactic-head">
+                    <span class="tactic-emoji">${tac.emoji}</span>
+                    <div>
+                      <div class="tactic-name">${tac.name}</div>
+                      <div class="tactic-summary">${tac.summary}</div>
+                    </div>
+                  </div>
+                  <p class="tactic-detail">${tac.detail}</p>
+                  ${fortSelectHtml}
+                  <button
+                    type="button"
+                    class="game-btn ${disabledReason ? '' : 'game-btn--gold'} tactic-use-btn"
+                    data-tactic="${tac.id}"
+                    ${disabledReason ? 'disabled' : ''}
+                  >
+                    ${disabledReason ?? `💰 황금 ${tac.costGold}으로 발동!`}
+                  </button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+
+      this.overlay.classList.remove('hidden');
+      this.overlay.querySelector('.modal-close')?.addEventListener('click', () => this.close());
+      this.overlay.querySelectorAll('[data-tactic]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const tid = (btn as HTMLElement).dataset.tactic as VsTacticId;
+          const fortSelect = this.overlay.querySelector('#tactic-fort-city') as HTMLSelectElement | null;
+          const res = this.vsEngine.useTacticalSkill(tid, fortSelect?.value);
+          if (res.ok) {
+            soundEngine.playTacticCast();
+            this.callbacks.onGameStateChanged();
+            this.showToast('⚡ 전술 작전 발동!', res.message, 'gold');
+            if (res.targetCityId) {
+              this.callbacks.onFlyToCity(res.targetCityId);
+            }
+            mount();
+          }
+        });
+      });
+    };
+
+    mount();
   }
 }

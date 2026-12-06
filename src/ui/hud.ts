@@ -24,6 +24,7 @@ export interface HudCallbacks {
   onOpenPokedex: () => void;
   onOpenStartMenu: () => void;
   onOpenVsMenu: () => void;
+  onOpenVsTactics: () => void;
   onGoAiCapital: () => void;
   onOpenHelp: () => void;
   onRequestConquerCity: (cityId: string) => void;
@@ -355,6 +356,7 @@ export class CivHud {
       playerColor: EmpireColorPreset;
       aiColor: EmpireColorPreset;
       availableTechCount: number;
+      availableTacticsCount: number;
       needsNextTurn: boolean;
       missionHint: SmartMissionHint | null;
     }
@@ -375,6 +377,11 @@ export class CivHud {
     const target = state.targetCities;
     const pPct = Math.min(100, Math.round((pCount / target) * 100));
     const aiPct = Math.min(100, Math.round((aiCount / target) * 100));
+    const streak = state.quizStreak ?? 0;
+    const isFrozen = (state.aiFrozenTurns ?? 0) > 0;
+    const teleCity = state.telegraphedTargetId
+      ? this.callbacks.resolveCity(state.telegraphedTargetId)
+      : null;
 
     this.gameBarEl.innerHTML = `
       <div class="res-pills">
@@ -382,22 +389,30 @@ export class CivHud {
         <span class="res-pill res-ep">⚡ 개척력 <strong>${state.ep}</strong> <small>+${yields.epPerTurn}</small></span>
         <span class="res-pill res-gold">💰 황금 <strong>${state.gold}</strong> <small>+${yields.goldPerTurn}</small></span>
         <span class="res-pill res-vs-score">⚔️ <strong>${pCount}</strong> vs <strong>${aiCount}</strong> <small>목표 ${target}</small></span>
+        ${streak >= 1 ? `<span class="res-pill res-combo">🔥 <strong>${streak}연속</strong> <small>${3 - (streak % 3)}회 남음</small></span>` : ''}
       </div>
       <div class="game-actions">
         <button id="btn-next-turn" class="game-btn game-btn--gold ${opts.needsNextTurn ? 'pulse-attention' : ''}" type="button" ${state.winner ? 'disabled' : ''}>
           ▶️ 다음 턴
         </button>
+        <button id="btn-open-vs-tactics" class="civ-btn civ-btn--tactics btn-with-badge" type="button" ${state.winner ? 'disabled' : ''}>
+          ⚡ 전술 카드
+          ${opts.availableTacticsCount > 0 ? `<span class="notif-badge">${opts.availableTacticsCount}</span>` : ''}
+        </button>
         <button id="btn-open-tech" class="civ-btn btn-with-badge" type="button">
-          🔬 기술 연구
+          🔬 기술
           ${opts.availableTechCount > 0 ? `<span class="notif-badge">${opts.availableTechCount}</span>` : ''}
         </button>
         <button id="btn-open-dex" class="civ-btn" type="button">📖 도감 (${pokedex.discoveredCityIds.length})</button>
-        <button id="btn-open-vs-menu" class="civ-btn" type="button">⚔️ 대결 설정</button>
+        <button id="btn-open-vs-menu" class="civ-btn" type="button">⚙️ 설정</button>
       </div>
     `;
 
     this.gameBarEl.querySelector('#btn-next-turn')?.addEventListener('click', () => {
       this.callbacks.onNextTurn();
+    });
+    this.gameBarEl.querySelector('#btn-open-vs-tactics')?.addEventListener('click', () => {
+      this.callbacks.onOpenVsTactics();
     });
     this.gameBarEl.querySelector('#btn-open-tech')?.addEventListener('click', () => {
       this.callbacks.onOpenTech();
@@ -421,7 +436,7 @@ export class CivHud {
               <div class="vs-progress-fill" style="width:${pPct}%;background:${opts.playerColor.fill}"></div>
             </div>
           </div>
-          <span class="vs-bolt" aria-hidden="true">⚡</span>
+          <span class="vs-bolt" aria-hidden="true">${isFrozen ? '❄️' : '⚡'}</span>
           <div class="vs-side vs-side--ai">
             <div class="vs-progress-track vs-progress-track--rtl">
               <div class="vs-progress-fill" style="width:${aiPct}%;background:${opts.aiColor.fill}"></div>
@@ -430,6 +445,18 @@ export class CivHud {
           </div>
           <button id="btn-go-ai-cap" class="vs-cap-btn" type="button" title="AI 장군 수도 위치 보기">🏴 적 수도</button>
         </div>
+        ${
+          state.lastAiLine
+            ? `<div class="vs-speech-row">
+                 <span class="vs-speech-bubble">${opts.general.emoji} "${state.lastAiLine}"</span>
+                 ${
+                   teleCity
+                     ? `<button id="btn-telegraph-defend" class="vs-warn-btn" type="button">⚠️ ${teleCity.shortName} 성벽 쌓기 🛡️</button>`
+                     : ''
+                 }
+               </div>`
+            : ''
+        }
         ${
           m
             ? `<div class="vs-hint-row">
@@ -446,6 +473,9 @@ export class CivHud {
 
       this.missionBarEl.querySelector('#btn-go-ai-cap')?.addEventListener('click', () => {
         this.callbacks.onGoAiCapital();
+      });
+      this.missionBarEl.querySelector('#btn-telegraph-defend')?.addEventListener('click', () => {
+        this.callbacks.onOpenVsTactics();
       });
       this.missionBarEl.querySelector('#btn-mission-action')?.addEventListener('click', () => {
         if (!m) return;
@@ -474,6 +504,7 @@ export class CivHud {
       const missionBottom = missionHidden
         ? topBottom
         : Math.ceil(this.missionBarEl.getBoundingClientRect().bottom);
+      document.documentElement.style.setProperty('--hud-top-stack', `${missionBottom}px`);
       document.documentElement.style.setProperty('--toast-top', `${missionBottom + 10}px`);
     };
 

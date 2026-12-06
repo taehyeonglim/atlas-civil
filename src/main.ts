@@ -37,6 +37,7 @@ async function bootstrap(): Promise<void> {
         playerColor: vsEngine.getPlayerEmpireColor(),
         aiColor: vsEngine.getAiEmpireColor(),
         availableTechCount: vsEngine.getAvailableTechCount(),
+        availableTacticsCount: vsEngine.getAvailableTacticsCount(),
         needsNextTurn: vsEngine.needsNextTurnForEp(),
         missionHint: vsEngine.getSmartMissionHint(),
       });
@@ -51,6 +52,9 @@ async function bootstrap(): Promise<void> {
         aiCapitalId: vsState?.aiCapitalId ?? null,
         aiEmpireColor: vsEngine.getAiEmpireColor(),
         aiGeneralEmoji: general.emoji,
+        treasureCityIds: vsState?.treasureCityIds ?? [],
+        fortifiedCityIds: vsState?.fortifiedCities ?? {},
+        telegraphedCityId: vsState?.telegraphedTargetId ?? null,
       });
       return;
     }
@@ -137,8 +141,10 @@ async function bootstrap(): Promise<void> {
   const handleVsConquestComplete = (outcome: VsConquestOutcome) => {
     void communityStats.recordCityConquest();
     syncAll();
-    if (outcome.winner === 'player' || outcome.wasAiCapital) {
+    if (outcome.winner === 'player' || outcome.wasAiCapital || outcome.newlyMasteredProvince) {
       soundEngine.playMasterFanfare();
+    } else if (outcome.treasureRewardText) {
+      soundEngine.playTreasureFanfare();
     } else {
       soundEngine.playConquer();
     }
@@ -150,6 +156,27 @@ async function bootstrap(): Promise<void> {
       `${tr.nickname}${outcome.bonusGold > 0 ? ` · 보너스 💰+${outcome.bonusGold} ⭐+${outcome.bonusStars}` : ''}`,
       outcome.wasAiOwned ? 'gold' : 'success'
     );
+
+    if (outcome.treasureRewardText) {
+      modals.showToast('🎁 보물 거점 선점 성공!', outcome.treasureRewardText, 'gold');
+    }
+
+    if (outcome.comboFeverTriggered) {
+      soundEngine.playComboFever();
+      modals.showToast(
+        `🔥 ${outcome.comboStreak}연속 지리 박사 피버!`,
+        `연속 정답 보너스 ⚡개척력 +14 · ⭐별 +3 즉시 충전!`,
+        'gold'
+      );
+    }
+
+    if (outcome.newlyMasteredProvince) {
+      modals.showToast(
+        `🏅 ${outcome.newlyMasteredProvince} 선점 통일 달성!`,
+        `최초 통일 대박 보너스 ⚡+30 · 💰+35 · ⭐+5!`,
+        'gold'
+      );
+    }
 
     if (outcome.winner) {
       window.setTimeout(() => modals.openVsResultModal(), 450);
@@ -209,11 +236,24 @@ async function bootstrap(): Promise<void> {
         const expandedNames = res.aiExpandedCities.map((c) => c.shortName).join(' · ');
         modals.showToast(
           `▶️ ${vsEngine.getState()?.turn ?? 1}턴 · ⚡+${res.playerYields.epPerTurn} 💰+${res.playerYields.goldPerTurn}`,
-          expandedNames
-            ? `${gen.emoji} ${gen.name}이(가) ${expandedNames}으로 영토를 넓혔어요!`
-            : `${gen.emoji} ${gen.name}이(가) 다음 진격을 준비하고 있어요!`,
-          'info'
+          res.aiWasFrozen
+            ? `❄️ 봉화대 교란 성공! ${gen.emoji} ${gen.name}이(가) 이번 턴은 움직이지 못했어요!`
+            : res.aiClaimedTreasure
+              ? `🎁 ${gen.emoji} ${gen.name}이(가) ${res.aiClaimedTreasure.shortName} 보물을 먼저 가져갔어요!`
+              : expandedNames
+                ? `${gen.emoji} ${gen.name}이(가) ${expandedNames}으로 영토를 넓혔어요!`
+                : `${gen.emoji} ${gen.name}이(가) 다음 진격을 준비하고 있어요!`,
+          res.aiWasFrozen ? 'success' : 'info'
         );
+
+        if (res.telegraphedCity) {
+          soundEngine.playBattleHorn();
+          modals.showToast(
+            `⚠️ 공격 예고! ${res.telegraphedCity.shortName}`,
+            `다음 턴 ${gen.name}이(가) 노리고 있어요! [⚡ 전술 카드]에서 🛡️성벽을 쌓거나 선제 반격해 보세요!`,
+            'gold'
+          );
+        }
 
         if (res.winner) {
           window.setTimeout(() => modals.openVsResultModal(), 450);
@@ -245,6 +285,9 @@ async function bootstrap(): Promise<void> {
     onOpenVsMenu: () => {
       soundEngine.playModalOpen();
       modals.openVsSetupModal(true);
+    },
+    onOpenVsTactics: () => {
+      modals.openVsTacticsModal();
     },
     onGoAiCapital: () => {
       soundEngine.playClick();
