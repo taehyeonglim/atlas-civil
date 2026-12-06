@@ -1,7 +1,37 @@
 import { TechId } from './seaRoutes';
 
 const GAME_SAVE_KEY = 'atlas_civil_game_v1';
+const VS_SAVE_KEY = 'atlas_civil_vs_v1';
 const DEX_SAVE_KEY = 'atlas_civil_dex_v1';
+
+export type VsDifficulty = 'turtle' | 'tiger' | 'eagle';
+
+export interface SavedVsState {
+  version: 1;
+  playerName: string;
+  empireColorId: string;
+  aiColorId: string;
+  difficulty: VsDifficulty;
+  targetCities: number; // 30 | 50 | 85
+  playerCapitalId: string;
+  aiCapitalId: string;
+  turn: number;
+  ep: number;
+  gold: number;
+  stars: number;
+  aiEp: number;
+  playerCityIds: string[];
+  aiCityIds: string[];
+  unlockedTechs: TechId[];
+  aiUnlockedTechs: TechId[];
+  quizCorrectCount: number;
+  quizTotalCount: number;
+  duelsWon: number;
+  defensesWon: number;
+  winner: 'player' | 'ai' | null;
+  winReason: 'target_cities' | 'capital_capture' | null;
+  updatedAt: string;
+}
 
 export interface SavedGameState {
   version: 1;
@@ -52,6 +82,42 @@ export function saveGameToStorage(state: SavedGameState): void {
 export function clearSavedGame(): void {
   try {
     window.localStorage.removeItem(GAME_SAVE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function loadSavedVsGame(): SavedVsState | null {
+  try {
+    const raw = window.localStorage.getItem(VS_SAVE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SavedVsState;
+    if (
+      parsed.version !== 1 ||
+      !parsed.playerCapitalId ||
+      !parsed.aiCapitalId ||
+      !Array.isArray(parsed.playerCityIds) ||
+      !Array.isArray(parsed.aiCityIds)
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function saveVsGameToStorage(state: SavedVsState): void {
+  try {
+    window.localStorage.setItem(VS_SAVE_KEY, JSON.stringify(state));
+  } catch (err) {
+    console.warn('Failed to save VS game to localStorage:', err);
+  }
+}
+
+export function clearSavedVsGame(): void {
+  try {
+    window.localStorage.removeItem(VS_SAVE_KEY);
   } catch {
     // ignore
   }

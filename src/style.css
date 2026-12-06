@@ -2336,3 +2336,415 @@ body,
   font-size: 11px;
   font-weight: 700;
 }
+
+
+/* ==========================================================================
+   3rd Mode: [⚔️ AI와 대결] (Rival Conquest Mode) Styles
+   ========================================================================== */
+
+.mode-pill--vs.active {
+  background: linear-gradient(180deg, #e04f67, #b22b44);
+  border-color: #ff9eb0;
+  color: #fff;
+  box-shadow: 0 2px 10px rgba(224, 79, 103, 0.45);
+}
+
+.game-btn--vs {
+  background: linear-gradient(180deg, #e04f67, #b62d47);
+  border: 1px solid #ff9eb0;
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(217, 72, 95, 0.4);
+}
+
+.game-btn--vs:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.res-vs-score {
+  border-color: rgba(255, 130, 150, 0.48);
+  background: rgba(92, 24, 38, 0.72);
+}
+
+/* Territory Tug-of-War Bar inside .mission-bar--vs */
+.mission-bar--vs {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 8px 14px;
+  min-width: min(760px, calc(100vw - 28px));
+}
+
+.vs-tug-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.vs-side {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.vs-side-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f4f7fb;
+  white-space: nowrap;
+}
+
+.vs-progress-track {
+  flex: 1;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.vs-progress-track--rtl {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.vs-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+
+.vs-bolt {
+  font-size: 15px;
+  flex-shrink: 0;
+}
+
+.vs-cap-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 145, 165, 0.55);
+  background: rgba(165, 38, 62, 0.65);
+  color: #ffe8ec;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.vs-cap-btn:hover {
+  background: rgba(205, 52, 82, 0.85);
+}
+
+.vs-hint-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  padding-top: 5px;
+}
+
+/* 3D City Banners for AI Territories & Duel Targets */
+.city-banner--ai-owned {
+  background: rgba(88, 22, 36, 0.9);
+  border-color: rgba(255, 134, 156, 0.72);
+  color: #ffe8ed;
+}
+
+.city-banner--ai-frontier {
+  background: linear-gradient(180deg, rgba(196, 42, 70, 0.96), rgba(126, 22, 44, 0.96));
+  border-color: #ffd166;
+  color: #fff;
+  box-shadow: 0 0 14px rgba(255, 105, 125, 0.7);
+  animation: duelPulse 1.6s ease-in-out infinite;
+}
+
+.city-banner--ai-capital {
+  border-width: 2px;
+  border-color: #ffdf7e;
+  box-shadow: 0 0 18px rgba(255, 90, 120, 0.85);
+  font-weight: 800;
+}
+
+@keyframes duelPulse {
+  0%, 100% {
+    box-shadow: 0 0 10px rgba(255, 105, 125, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 20px rgba(255, 209, 102, 0.9);
+  }
+}
+
+/* VS Setup Modal: General Cards & Target Presets */
+.resume-banner--vs {
+  border-color: rgba(255, 140, 160, 0.55);
+  background: linear-gradient(135deg, rgba(120, 26, 48, 0.5), rgba(32, 48, 72, 0.7));
+}
+
+.vs-general-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.vs-general-card {
+  appearance: none;
+  text-align: left;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  background: rgba(14, 30, 46, 0.82);
+  color: #f3f7fb;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.12s ease, background 0.15s ease;
+}
+
+.vs-general-card:hover {
+  border-color: rgba(255, 170, 185, 0.65);
+  transform: translateY(-2px);
+}
+
+.vs-general-card.active {
+  border-color: #ff8fa3;
+  background: linear-gradient(160deg, rgba(160, 36, 62, 0.45), rgba(22, 42, 66, 0.92));
+  box-shadow: 0 4px 16px rgba(224, 79, 103, 0.3);
+}
+
+.vs-general-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.vs-general-emoji {
+  font-size: 26px;
+  line-height: 1;
+}
+
+.vs-general-name {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #fff;
+}
+
+.vs-general-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffd180;
+}
+
+.vs-general-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #cfdbe8;
+}
+
+.vs-target-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.vs-target-btn {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(255, 255, 255, 0.15);
+  background: rgba(14, 30, 46, 0.8);
+  color: #eef4fa;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.vs-target-btn.active {
+  border-color: var(--civ-gold);
+  background: rgba(210, 174, 102, 0.22);
+}
+
+.vs-target-title {
+  font-size: 13.5px;
+  font-weight: 800;
+}
+
+.vs-target-sub {
+  font-size: 11.5px;
+  color: #bfd0e2;
+}
+
+.vs-opp-preview {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(20, 44, 68, 0.78);
+  border: 1px solid rgba(130, 196, 255, 0.35);
+  font-size: 13px;
+  color: #e6f1fc;
+}
+
+/* Duel & Defense Modal Banners */
+.modal-card--duel {
+  border-color: rgba(255, 120, 145, 0.65);
+}
+
+.modal-card--defense {
+  border-color: rgba(110, 210, 255, 0.65);
+}
+
+.duel-banner {
+  margin-bottom: 14px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: rgba(165, 36, 62, 0.28);
+  border: 1px solid rgba(255, 130, 152, 0.45);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #ffecef;
+}
+
+.duel-banner--boss {
+  background: linear-gradient(135deg, rgba(185, 36, 66, 0.42), rgba(180, 125, 24, 0.34));
+  border-color: #ffd166;
+}
+
+.duel-banner--defense {
+  background: rgba(26, 98, 156, 0.32);
+  border-color: rgba(115, 205, 255, 0.5);
+  color: #e8f6ff;
+}
+
+.vs-result-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0 18px;
+}
+
+.vs-stat-card {
+  padding: 12px 10px;
+  border-radius: 10px;
+  background: rgba(14, 30, 46, 0.85);
+  border: 1px solid rgba(210, 174, 102, 0.32);
+  text-align: center;
+}
+
+.vs-stat-val {
+  font-size: 15px;
+  font-weight: 800;
+  color: #ffe299;
+}
+
+.vs-stat-lbl {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: #b8cbe0;
+}
+
+.help-step-card--vs {
+  border-color: rgba(255, 134, 156, 0.48);
+  background: rgba(96, 24, 42, 0.35);
+}
+
+@media (max-width: 780px) {
+  .vs-general-grid,
+  .vs-target-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .vs-result-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .vs-tug-row {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .vs-side-label {
+    font-size: 11.5px;
+  }
+}
+
+/* Dark-theme styling for VS Setup starter chips & capital dropdown */
+.start-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.form-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #e6eef7;
+}
+
+.color-swatch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.color-dot {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  display: inline-block;
+}
+
+.starter-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(210, 174, 102, 0.34);
+  background: rgba(16, 36, 56, 0.86);
+  color: #eef4fa;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+
+.starter-chip:hover {
+  background: rgba(34, 66, 98, 0.92);
+  border-color: var(--civ-gold);
+}
+
+.starter-chip.active {
+  background: linear-gradient(180deg, rgba(210, 174, 102, 0.34), rgba(154, 118, 48, 0.28));
+  border-color: #ffe299;
+  color: #fff6db;
+}
+
+.form-select {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(210, 174, 102, 0.42);
+  background: rgba(12, 28, 44, 0.94);
+  color: #f3f7fb;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  margin-top: 6px;
+}

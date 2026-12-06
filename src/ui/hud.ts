@@ -2,8 +2,9 @@ import { soundEngine } from '../audio/soundEngine';
 import { FALLBACK_MEDIA_URL, getCityMedia, getPrimaryCityPhoto } from '../data/cityMedia';
 import { getCityTrait } from '../data/cityTraits';
 import { CityVisibility, SmartMissionHint, TurnYieldInfo } from '../game/gameState';
-import { PermanentPokedex, SavedGameState } from '../game/saveManager';
-import { getExplorerRank } from '../game/seaRoutes';
+import { PermanentPokedex, SavedGameState, SavedVsState } from '../game/saveManager';
+import { EmpireColorPreset, getExplorerRank } from '../game/seaRoutes';
+import { AiGeneralProfile } from '../game/vsEngine';
 import {
   CityMeta,
   HexMapPayload,
@@ -14,7 +15,7 @@ import {
   ViewMode,
 } from '../types';
 
-export type AppMode = 'game' | 'atlas';
+export type AppMode = 'game' | 'vs' | 'atlas';
 
 export interface HudCallbacks {
   onAppModeChange: (mode: AppMode) => void;
@@ -22,6 +23,8 @@ export interface HudCallbacks {
   onOpenTech: () => void;
   onOpenPokedex: () => void;
   onOpenStartMenu: () => void;
+  onOpenVsMenu: () => void;
+  onGoAiCapital: () => void;
   onOpenHelp: () => void;
   onRequestConquerCity: (cityId: string) => void;
   onOpenCityShowcase: (cityId: string) => void;
@@ -88,6 +91,7 @@ export class CivHud {
             </div>
             <div class="mode-switch" role="group" aria-label="플레이 모드">
               <button id="btn-mode-game" class="mode-pill active" type="button">🎮 정복 게임</button>
+              <button id="btn-mode-vs" class="mode-pill mode-pill--vs" type="button">⚔️ AI와 대결</button>
               <button id="btn-mode-atlas" class="mode-pill" type="button">🗺️ 전체 지도 보기</button>
             </div>
           </div>
@@ -159,6 +163,7 @@ export class CivHud {
 
   private bindButtons(): void {
     const btnModeGame = this.root.querySelector('#btn-mode-game') as HTMLButtonElement;
+    const btnModeVs = this.root.querySelector('#btn-mode-vs') as HTMLButtonElement;
     const btnModeAtlas = this.root.querySelector('#btn-mode-atlas') as HTMLButtonElement;
     const btnHelp = this.root.querySelector('#btn-open-help') as HTMLButtonElement;
     const btnZoomIn = this.root.querySelector('#btn-zoom-in') as HTMLButtonElement;
@@ -177,6 +182,11 @@ export class CivHud {
     btnModeGame.addEventListener('click', () => {
       this.setAppMode('game');
       this.callbacks.onAppModeChange('game');
+    });
+
+    btnModeVs.addEventListener('click', () => {
+      this.setAppMode('vs');
+      this.callbacks.onAppModeChange('vs');
     });
 
     btnModeAtlas.addEventListener('click', () => {
@@ -239,12 +249,14 @@ export class CivHud {
   public setAppMode(mode: AppMode): void {
     this.appMode = mode;
     const btnModeGame = this.root.querySelector('#btn-mode-game') as HTMLButtonElement;
+    const btnModeVs = this.root.querySelector('#btn-mode-vs') as HTMLButtonElement;
     const btnModeAtlas = this.root.querySelector('#btn-mode-atlas') as HTMLButtonElement;
     btnModeGame.classList.toggle('active', mode === 'game');
+    btnModeVs.classList.toggle('active', mode === 'vs');
     btnModeAtlas.classList.toggle('active', mode === 'atlas');
-    this.gameBarEl.classList.toggle('hidden', mode !== 'game');
+    this.gameBarEl.classList.toggle('hidden', mode === 'atlas');
     this.atlasToolsEl.classList.toggle('hidden', mode !== 'atlas');
-    if (mode !== 'game') {
+    if (mode === 'atlas') {
       this.missionBarEl.classList.add('hidden');
     }
     this.renderTileCard();
@@ -311,7 +323,7 @@ export class CivHud {
     // Update real-time Mission Guide Bar
     if (this.appMode === 'game' && opts.missionHint) {
       const m = opts.missionHint;
-      this.missionBarEl.classList.remove('hidden');
+      this.missionBarEl.classList.remove('hidden', 'mission-bar--vs');
       this.missionBarEl.innerHTML = `
         <span class="mission-text"><strong>${m.emoji}</strong> ${m.text}</span>
         ${
@@ -331,6 +343,120 @@ export class CivHud {
       });
     } else {
       this.missionBarEl.classList.add('hidden');
+    }
+  }
+
+  public updateVsBar(
+    state: SavedVsState | null,
+    yields: TurnYieldInfo,
+    pokedex: PermanentPokedex,
+    opts: {
+      general: AiGeneralProfile;
+      playerColor: EmpireColorPreset;
+      aiColor: EmpireColorPreset;
+      availableTechCount: number;
+      needsNextTurn: boolean;
+      missionHint: SmartMissionHint | null;
+    }
+  ): void {
+    if (!state) {
+      this.gameBarEl.innerHTML = `
+        <button id="btn-open-vs-start" class="game-btn game-btn--vs" type="button">⚔️ 새 AI 대결 시작하기</button>
+      `;
+      this.gameBarEl.querySelector('#btn-open-vs-start')?.addEventListener('click', () => {
+        this.callbacks.onOpenVsMenu();
+      });
+      this.missionBarEl.classList.add('hidden');
+      return;
+    }
+
+    const pCount = state.playerCityIds.length;
+    const aiCount = state.aiCityIds.length;
+    const target = state.targetCities;
+    const pPct = Math.min(100, Math.round((pCount / target) * 100));
+    const aiPct = Math.min(100, Math.round((aiCount / target) * 100));
+
+    this.gameBarEl.innerHTML = `
+      <div class="res-pills">
+        <span class="res-pill res-turn">🗓️ <strong>${state.turn}턴</strong></span>
+        <span class="res-pill res-ep">⚡ 개척력 <strong>${state.ep}</strong> <small>+${yields.epPerTurn}</small></span>
+        <span class="res-pill res-gold">💰 황금 <strong>${state.gold}</strong> <small>+${yields.goldPerTurn}</small></span>
+        <span class="res-pill res-vs-score">⚔️ <strong>${pCount}</strong> vs <strong>${aiCount}</strong> <small>목표 ${target}</small></span>
+      </div>
+      <div class="game-actions">
+        <button id="btn-next-turn" class="game-btn game-btn--gold ${opts.needsNextTurn ? 'pulse-attention' : ''}" type="button" ${state.winner ? 'disabled' : ''}>
+          ▶️ 다음 턴
+        </button>
+        <button id="btn-open-tech" class="civ-btn btn-with-badge" type="button">
+          🔬 기술 연구
+          ${opts.availableTechCount > 0 ? `<span class="notif-badge">${opts.availableTechCount}</span>` : ''}
+        </button>
+        <button id="btn-open-dex" class="civ-btn" type="button">📖 도감 (${pokedex.discoveredCityIds.length})</button>
+        <button id="btn-open-vs-menu" class="civ-btn" type="button">⚔️ 대결 설정</button>
+      </div>
+    `;
+
+    this.gameBarEl.querySelector('#btn-next-turn')?.addEventListener('click', () => {
+      this.callbacks.onNextTurn();
+    });
+    this.gameBarEl.querySelector('#btn-open-tech')?.addEventListener('click', () => {
+      this.callbacks.onOpenTech();
+    });
+    this.gameBarEl.querySelector('#btn-open-dex')?.addEventListener('click', () => {
+      this.callbacks.onOpenPokedex();
+    });
+    this.gameBarEl.querySelector('#btn-open-vs-menu')?.addEventListener('click', () => {
+      this.callbacks.onOpenVsMenu();
+    });
+
+    if (this.appMode === 'vs') {
+      const m = opts.missionHint;
+      this.missionBarEl.classList.remove('hidden');
+      this.missionBarEl.classList.add('mission-bar--vs');
+      this.missionBarEl.innerHTML = `
+        <div class="vs-tug-row">
+          <div class="vs-side vs-side--player">
+            <span class="vs-side-label">🚩 내 땅 <strong>${pCount}</strong>/${target}</span>
+            <div class="vs-progress-track">
+              <div class="vs-progress-fill" style="width:${pPct}%;background:${opts.playerColor.fill}"></div>
+            </div>
+          </div>
+          <span class="vs-bolt" aria-hidden="true">⚡</span>
+          <div class="vs-side vs-side--ai">
+            <div class="vs-progress-track vs-progress-track--rtl">
+              <div class="vs-progress-fill" style="width:${aiPct}%;background:${opts.aiColor.fill}"></div>
+            </div>
+            <span class="vs-side-label">${opts.general.emoji} ${opts.general.name} <strong>${aiCount}</strong>/${target}</span>
+          </div>
+          <button id="btn-go-ai-cap" class="vs-cap-btn" type="button" title="AI 장군 수도 위치 보기">🏴 적 수도</button>
+        </div>
+        ${
+          m
+            ? `<div class="vs-hint-row">
+                 <span class="mission-text"><strong>${m.emoji}</strong> ${m.text}</span>
+                 ${
+                   m.actionLabel
+                     ? `<button id="btn-mission-action" class="mission-action-btn" type="button">${m.actionLabel}</button>`
+                     : ''
+                 }
+               </div>`
+            : ''
+        }
+      `;
+
+      this.missionBarEl.querySelector('#btn-go-ai-cap')?.addEventListener('click', () => {
+        this.callbacks.onGoAiCapital();
+      });
+      this.missionBarEl.querySelector('#btn-mission-action')?.addEventListener('click', () => {
+        if (!m) return;
+        if (m.actionType === 'fly_city' && m.targetCityId) {
+          this.callbacks.onSelectCityFromSearch(m.targetCityId);
+        } else if (m.actionType === 'next_turn') {
+          this.callbacks.onNextTurn();
+        } else if (m.actionType === 'open_tech') {
+          this.callbacks.onOpenTech();
+        }
+      });
     }
   }
 
@@ -565,9 +691,11 @@ export class CivHud {
         <div class="inspector-empty">
           <div class="civ-panel-heading">🧭 탐험 도우미</div>
           <p>${
-            this.appMode === 'game'
-              ? '파랗게 반짝이는 🧭 이웃 도시를 눌러 보세요! 지리 퀴즈를 맞히면 개척력 반값으로 내 땅이 돼요.'
-              : '지도 위의 땅이나 도시 이름표를 누르면 우리나라 여러 도시의 재미있는 이야기를 볼 수 있어요.'
+            this.appMode === 'vs'
+              ? '🧭 이웃 중립 도시를 넓히거나, 국경이 맞닿은 ⚔️ AI 도시를 눌러 지리 결투로 땅을 빼앗아 보세요!'
+              : this.appMode === 'game'
+                ? '파랗게 반짝이는 🧭 이웃 도시를 눌러 보세요! 지리 퀴즈를 맞히면 개척력 반값으로 내 땅이 돼요.'
+                : '지도 위의 땅이나 도시 이름표를 누르면 우리나라 여러 도시의 재미있는 이야기를 볼 수 있어요.'
           }</p>
         </div>
       `;
@@ -577,7 +705,7 @@ export class CivHud {
     const city = this.callbacks.resolveCity(tile.c);
     const vis = this.callbacks.resolveCityVisibility(tile.c);
 
-    if (this.appMode === 'game' && city && vis === 'fogged') {
+    if ((this.appMode === 'game' || this.appMode === 'vs') && city && vis === 'fogged') {
       this.tileCardEl.innerHTML = `
         <div class="inspector-empty">
           <div class="civ-panel-heading">🌫️ 아직 안 가본 비밀 지역</div>
@@ -612,7 +740,17 @@ export class CivHud {
         <div class="city-strip" style="border-left-color:${city.borderColor}">
           <div class="city-strip-top">
             <span class="city-strip-name">
-              <span class="city-strip-emoji">${showTraitSpoiler ? trait.emoji : vis === 'locked_sea' ? '⛵' : '🧭'}</span>
+              <span class="city-strip-emoji">${
+                showTraitSpoiler
+                  ? trait.emoji
+                  : vis === 'ai_frontier'
+                    ? '⚔️'
+                    : vis === 'ai_owned'
+                      ? '🚩'
+                      : vis === 'locked_sea'
+                        ? '⛵'
+                        : '🧭'
+              }</span>
               ${titleLabel}
             </span>
             <span class="city-strip-count">${city.tileCount}칸</span>
@@ -622,9 +760,13 @@ export class CivHud {
               ? `<div class="city-trait-line">${trait.nickname}</div>
                  <div class="city-strip-sub">✨ ${trait.specialty} · <strong class="bonus-inline">${bonusBadge}</strong></div>`
               : `<div class="city-trait-line">${
-                  vis === 'locked_sea'
-                    ? '바다 건너 섬이에요! 항해 기술을 배우면 갈 수 있어요.'
-                    : '바로 도전할 수 있는 이웃 도시예요!'
+                  vis === 'ai_frontier'
+                    ? '국경이 맞닿은 AI 장군의 땅이에요! 지리 결투로 빼앗을 수 있어요!'
+                    : vis === 'ai_owned'
+                      ? 'AI 장군이 점령한 땅이에요. 이웃 도시까지 진격하면 결투할 수 있어요!'
+                      : vis === 'locked_sea'
+                        ? '바다 건너 섬이에요! 항해 기술을 배우면 갈 수 있어요.'
+                        : '바로 도전할 수 있는 이웃 도시예요!'
                 }</div>`
           }
         </div>
@@ -646,10 +788,21 @@ export class CivHud {
         `;
       }
 
-      if (this.appMode === 'game' && (vis === 'frontier' || vis === 'locked_sea')) {
+      if (
+        (this.appMode === 'game' || this.appMode === 'vs') &&
+        (vis === 'frontier' || vis === 'locked_sea' || vis === 'ai_frontier')
+      ) {
         conquerActionHtml = `
-          <button id="btn-inspector-conquer" class="game-btn game-btn--primary inspector-cta" type="button">
-            ${vis === 'locked_sea' ? '⛵ 바닷길 여는 방법 보기' : `🧭 ${city.shortName} 지리 퀴즈 풀고 내 땅 만들기!`}
+          <button id="btn-inspector-conquer" class="game-btn ${
+            vis === 'ai_frontier' ? 'game-btn--vs' : 'game-btn--primary'
+          } inspector-cta" type="button">
+            ${
+              vis === 'ai_frontier'
+                ? `⚔️ ${city.shortName} 지리 결투로 땅 뺏기!`
+                : vis === 'locked_sea'
+                  ? '⛵ 바닷길 여는 방법 보기'
+                  : `🧭 ${city.shortName} 지리 퀴즈 풀고 내 땅 만들기!`
+            }
           </button>
         `;
       }

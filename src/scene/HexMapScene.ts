@@ -26,16 +26,19 @@ import {
 
 export interface SceneCallbacks {
   onHoverTile: (tile: HexTile | null) => void;
-  onSelectTile: (tile: HexTile | null) => void;
+  onSelectTile: (tile: HexTile | null, isProgrammatic?: boolean) => void;
   onCityBannerClick: (cityId: string) => void;
 }
 
 export interface GameVisualState {
-  appMode: 'game' | 'atlas';
+  appMode: 'game' | 'vs' | 'atlas';
   visibilityMap: Map<string, CityVisibility>;
   capitalId: string | null;
   empireColor: EmpireColorPreset;
   unlockedTechs: TechId[];
+  aiCapitalId?: string | null;
+  aiEmpireColor?: EmpireColorPreset | null;
+  aiGeneralEmoji?: string;
 }
 
 interface CityBanner {
@@ -98,6 +101,7 @@ export class HexMapScene {
   private cityBorderMesh: THREE.Mesh | null = null;
   private activeCityMesh: THREE.Mesh | null = null;
   private playerEmpireMesh: THREE.Mesh | null = null;
+  private aiEmpireMesh: THREE.Mesh | null = null;
   private frontierBorderMesh: THREE.Mesh | null = null;
   private seaRouteGroup = new THREE.Group();
   private gridLines: THREE.LineSegments | null = null;
@@ -561,6 +565,24 @@ export class HexMapScene {
     this.playerEmpireMesh.renderOrder = 6;
     this.scene.add(this.playerEmpireMesh);
 
+    this.aiEmpireMesh = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      new THREE.MeshBasicMaterial({
+        color: 0xff6b81,
+        transparent: true,
+        opacity: 0.96,
+        side: THREE.DoubleSide,
+        depthTest: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+        polygonOffsetUnits: -3,
+      })
+    );
+    this.aiEmpireMesh.visible = false;
+    this.aiEmpireMesh.renderOrder = 6;
+    this.scene.add(this.aiEmpireMesh);
+
     this.frontierBorderMesh = new THREE.Mesh(
       new THREE.BufferGeometry(),
       new THREE.MeshBasicMaterial({
@@ -665,11 +687,11 @@ export class HexMapScene {
     this.refreshLandColors();
     this.refreshFog3DProps();
 
-    const isGame = visual.appMode === 'game';
+    const isPlayMode = visual.appMode === 'game' || visual.appMode === 'vs';
 
-    // Hide full-map city borders in Game Mode so unexplored fogged borders aren't spoiled
+    // Hide full-map city borders in Game/VS Mode so unexplored fogged borders aren't spoiled
     if (this.cityBorderMesh) {
-      this.cityBorderMesh.visible = !isGame && this.userBordersVisible;
+      this.cityBorderMesh.visible = !isPlayMode && this.userBordersVisible;
     }
 
     for (const b of this.cityBanners) {
@@ -678,10 +700,13 @@ export class HexMapScene {
         'city-banner--owned',
         'city-banner--capital',
         'city-banner--frontier',
-        'city-banner--locked'
+        'city-banner--locked',
+        'city-banner--ai-owned',
+        'city-banner--ai-frontier',
+        'city-banner--ai-capital'
       );
 
-      if (!isGame) {
+      if (!isPlayMode) {
         b.el.innerHTML = `<span class="city-dot" style="background:${b.city.borderColor}"></span><span class="city-name">${b.city.shortName}</span>`;
         continue;
       }
@@ -692,6 +717,16 @@ export class HexMapScene {
         b.el.classList.add('city-banner--owned');
         if (isCap) b.el.classList.add('city-banner--capital');
         b.el.innerHTML = `<span class="city-emoji">${isCap ? '⭐' : trait.emoji}</span><span class="city-name">${b.city.shortName}</span>`;
+      } else if (vis === 'ai_frontier') {
+        const isAiCap = b.city.id === visual.aiCapitalId;
+        b.el.classList.add('city-banner--ai-frontier');
+        if (isAiCap) b.el.classList.add('city-banner--ai-capital');
+        b.el.innerHTML = `<span class="city-emoji">${isAiCap ? '🏴⚔️' : '⚔️'}</span><span class="city-name">${b.city.shortName}</span>`;
+      } else if (vis === 'ai_owned') {
+        const isAiCap = b.city.id === visual.aiCapitalId;
+        b.el.classList.add('city-banner--ai-owned');
+        if (isAiCap) b.el.classList.add('city-banner--ai-capital');
+        b.el.innerHTML = `<span class="city-emoji">${isAiCap ? `${visual.aiGeneralEmoji || '🏴'}` : '🚩'}</span><span class="city-name">${b.city.shortName}</span>`;
       } else if (vis === 'frontier') {
         b.el.classList.add('city-banner--frontier');
         b.el.innerHTML = `<span class="city-emoji">🧭</span><span class="city-name">${b.city.shortName}</span>`;
@@ -701,17 +736,20 @@ export class HexMapScene {
       }
     }
 
-    if (!isGame) {
+    if (!isPlayMode) {
       if (this.playerEmpireMesh) this.playerEmpireMesh.visible = false;
+      if (this.aiEmpireMesh) this.aiEmpireMesh.visible = false;
       if (this.frontierBorderMesh) this.frontierBorderMesh.visible = false;
       this.seaRouteGroup.visible = false;
       return;
     }
 
     const ownedSet = new Set<string>();
+    const aiOwnedSet = new Set<string>();
     const frontierSet = new Set<string>();
     for (const [id, vis] of visual.visibilityMap.entries()) {
       if (vis === 'owned') ownedSet.add(id);
+      else if (vis === 'ai_owned' || vis === 'ai_frontier') aiOwnedSet.add(id);
       else if (vis === 'frontier') frontierSet.add(id);
     }
 
@@ -731,6 +769,28 @@ export class HexMapScene {
         visual.empireColor.border
       );
       this.playerEmpireMesh.visible = ownedSet.size > 0;
+    }
+
+    if (this.aiEmpireMesh) {
+      if (aiOwnedSet.size > 0 && visual.aiEmpireColor) {
+        const geom = createCitySetPerimeterGeometry(
+          aiOwnedSet,
+          this.landTiles,
+          this.tileMap,
+          computeTileHeight,
+          0.042,
+          0.74,
+          0.99
+        );
+        this.aiEmpireMesh.geometry.dispose();
+        this.aiEmpireMesh.geometry = geom;
+        (this.aiEmpireMesh.material as THREE.MeshBasicMaterial).color.set(
+          visual.aiEmpireColor.border
+        );
+        this.aiEmpireMesh.visible = true;
+      } else {
+        this.aiEmpireMesh.visible = false;
+      }
     }
 
     if (this.frontierBorderMesh) {
@@ -756,7 +816,7 @@ export class HexMapScene {
    * so unexplored regions never leak bright props on top of dark fogged tiles.
    */
   private refreshFog3DProps(): void {
-    const isGame = this.gameVisual?.appMode === 'game';
+    const isGame = this.gameVisual?.appMode === 'game' || this.gameVisual?.appMode === 'vs';
     const visMap = this.gameVisual?.visibilityMap;
 
     const isFogged = (tile: HexTile): boolean => {
@@ -851,7 +911,7 @@ export class HexMapScene {
     }
 
     const out = this.landMesh.instanceColor.array as Float32Array;
-    const isGame = this.gameVisual?.appMode === 'game';
+    const isGame = this.gameVisual?.appMode === 'game' || this.gameVisual?.appMode === 'vs';
 
     if (!isGame || !this.gameVisual) {
       out.set(this.empireLensEnabled ? this.empireColors : this.terrainColors);
@@ -862,6 +922,7 @@ export class HexMapScene {
     const fogColor = new THREE.Color('#283847');
     const lockedColor = new THREE.Color('#3c5569');
     const playerTint = new THREE.Color(this.gameVisual.empireColor.fill);
+    const aiTint = new THREE.Color(this.gameVisual.aiEmpireColor?.fill || '#d9485f');
     const tmp = new THREE.Color();
 
     for (let i = 0; i < this.landTiles.length; i++) {
@@ -875,7 +936,9 @@ export class HexMapScene {
       );
 
       if (vis === 'owned') {
-        tmp.lerp(playerTint, this.empireLensEnabled ? 0.58 : 0.24);
+        tmp.lerp(playerTint, this.empireLensEnabled ? 0.58 : 0.28);
+      } else if (vis === 'ai_owned' || vis === 'ai_frontier') {
+        tmp.lerp(aiTint, this.empireLensEnabled ? 0.62 : 0.38);
       } else if (vis === 'frontier') {
         // Bright natural terrain
       } else if (vis === 'locked_sea') {
@@ -929,7 +992,7 @@ export class HexMapScene {
       return;
     }
 
-    if (this.gameVisual?.appMode === 'game') {
+    if (this.gameVisual?.appMode === 'game' || this.gameVisual?.appMode === 'vs') {
       const vis = this.gameVisual.visibilityMap.get(cityId);
       if (vis === 'fogged') {
         this.activeCityMesh.visible = false;
@@ -957,7 +1020,7 @@ export class HexMapScene {
   public setBordersVisible(visible: boolean): void {
     this.userBordersVisible = visible;
     if (this.cityBorderMesh) {
-      const isGame = this.gameVisual?.appMode === 'game';
+      const isGame = this.gameVisual?.appMode === 'game' || this.gameVisual?.appMode === 'vs';
       this.cityBorderMesh.visible = !isGame && visible;
     }
   }
@@ -1004,7 +1067,7 @@ export class HexMapScene {
     this.selectedTile = centerTile;
     this.positionRing(this.selectedRing, centerTile);
     this.updateActiveCityHighlight(city.id);
-    this.callbacks.onSelectTile(centerTile);
+    this.callbacks.onSelectTile(centerTile, true);
 
     this.startCameraLerp(
       new THREE.Vector3(centerTile.x + 2, zoomDist, centerTile.z + zoomDist * 0.85),
@@ -1233,7 +1296,7 @@ export class HexMapScene {
     const camDist = this.camera.position.distanceTo(this.controls.target);
     const maxTier = camDist > 76 ? 1 : camDist > 42 ? 2 : 3;
     const activeCityId = this.hoveredTile?.c ?? this.selectedTile?.c ?? null;
-    const isGame = this.gameVisual?.appMode === 'game';
+    const isGame = this.gameVisual?.appMode === 'game' || this.gameVisual?.appMode === 'vs';
     const topSafeY = width < 960 ? 132 : 84;
     const closeZoomOffset = camDist < 28 ? 0.55 : 0.85;
 
@@ -1250,10 +1313,30 @@ export class HexMapScene {
       const bAct = b.city.id === activeCityId ? 0 : 1;
       if (aAct !== bAct) return aAct - bAct;
       if (isGame && this.gameVisual) {
+        const aCap =
+          a.city.id === this.gameVisual.capitalId || a.city.id === this.gameVisual.aiCapitalId
+            ? 0
+            : 1;
+        const bCap =
+          b.city.id === this.gameVisual.capitalId || b.city.id === this.gameVisual.aiCapitalId
+            ? 0
+            : 1;
+        if (aCap !== bCap) return aCap - bCap;
+
         const aVis = this.gameVisual.visibilityMap.get(a.city.id);
         const bVis = this.gameVisual.visibilityMap.get(b.city.id);
         const rank = (v?: CityVisibility) =>
-          v === 'frontier' ? 0 : v === 'owned' ? 1 : v === 'locked_sea' ? 2 : 3;
+          v === 'ai_frontier'
+            ? 0
+            : v === 'frontier'
+              ? 1
+              : v === 'owned'
+                ? 2
+                : v === 'ai_owned'
+                  ? 3
+                  : v === 'locked_sea'
+                    ? 4
+                    : 5;
         if (rank(aVis) !== rank(bVis)) return rank(aVis) - rank(bVis);
       }
       if (a.city.tier !== b.city.tier) return a.city.tier - b.city.tier;

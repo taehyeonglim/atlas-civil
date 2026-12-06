@@ -3,6 +3,7 @@ import { soundEngine } from './audio/soundEngine';
 import { loadCityMedia } from './data/cityMedia';
 import { getCityTrait } from './data/cityTraits';
 import { ConquestOutcome, GameEngine } from './game/gameState';
+import { VsConquestOutcome, VsEngine } from './game/vsEngine';
 import { HexMapScene } from './scene/HexMapScene';
 import { HexMapPayload } from './types';
 import { GameModals } from './ui/gameModals';
@@ -20,11 +21,39 @@ async function bootstrap(): Promise<void> {
   let appMode: AppMode = 'game';
   let scene!: HexMapScene;
   let engine!: GameEngine;
+  let vsEngine!: VsEngine;
   let modals!: GameModals;
   let hud!: CivHud;
 
   const syncAll = () => {
-    if (!engine) return;
+    if (!engine || !vsEngine) return;
+
+    if (appMode === 'vs') {
+      const vsState = vsEngine.getState();
+      const general = vsEngine.getGeneral();
+      hud.updateVsBar(vsState, vsEngine.getTurnYields(), engine.getPokedex(), {
+        general,
+        playerColor: vsEngine.getPlayerEmpireColor(),
+        aiColor: vsEngine.getAiEmpireColor(),
+        availableTechCount: vsEngine.getAvailableTechCount(),
+        needsNextTurn: vsEngine.needsNextTurnForEp(),
+        missionHint: vsEngine.getSmartMissionHint(),
+      });
+      hud.refreshInspector();
+
+      scene.syncGameVisuals({
+        appMode: 'vs',
+        visibilityMap: vsEngine.getCityVisibilityMap(),
+        capitalId: vsState?.playerCapitalId ?? null,
+        empireColor: vsEngine.getPlayerEmpireColor(),
+        unlockedTechs: vsState?.unlockedTechs ?? [],
+        aiCapitalId: vsState?.aiCapitalId ?? null,
+        aiEmpireColor: vsEngine.getAiEmpireColor(),
+        aiGeneralEmoji: general.emoji,
+      });
+      return;
+    }
+
     const state = engine.getState();
     hud.updateGameBar(state, engine.getTurnYields(), engine.getPokedex(), {
       availableTechCount: engine.getAvailableTechCount(),
@@ -46,27 +75,82 @@ async function bootstrap(): Promise<void> {
     const city = engine?.cityMap.get(cityId);
     if (!city) return;
     const navPool =
-      appMode === 'game' && engine.getState()
-        ? engine.getState()!.ownedCityIds
-        : engine.cities.map((c) => c.id);
+      appMode === 'vs' && vsEngine.getState()
+        ? vsEngine.getState()!.playerCityIds
+        : appMode === 'game' && engine.getState()
+          ? engine.getState()!.ownedCityIds
+          : engine.cities.map((c) => c.id);
     modals.openCityShowcaseModal(city, navPool);
   };
 
   const handleCityAction = (cityId: string) => {
-    if (appMode === 'atlas' || !engine.getState()) {
+    if (appMode === 'atlas') {
       scene.flyToCity(cityId);
       openShowcaseById(cityId);
       return;
     }
-    const vis = engine.getCityVisibilityMap().get(cityId);
+
     const city = engine.cityMap.get(cityId);
     if (!city) return;
 
+    if (appMode === 'vs') {
+      if (!vsEngine.getState()) {
+        modals.openVsSetupModal(true);
+        return;
+      }
+      const vis = vsEngine.getCityVisibilityMap().get(cityId);
+      if (vis === 'ai_frontier') {
+        modals.openVsDuelModal(city);
+      } else if (vis === 'frontier' || vis === 'locked_sea') {
+        modals.openVsNeutralConquestModal(city);
+      } else if (vis === 'owned') {
+        scene.flyToCity(cityId);
+        openShowcaseById(cityId);
+      } else if (vis === 'ai_owned') {
+        scene.flyToCity(cityId, 34);
+        const gen = vsEngine.getGeneral();
+        modals.showToast(
+          `${gen.emoji} ${city.shortName}은(는) ${gen.name}의 땅이에요`,
+          `내 영토를 옆까지 넓히면 ⚔️ 지리 결투로 빼앗을 수 있어요!`,
+          'info'
+        );
+      }
+      return;
+    }
+
+    if (!engine.getState()) {
+      scene.flyToCity(cityId);
+      openShowcaseById(cityId);
+      return;
+    }
+
+    const vis = engine.getCityVisibilityMap().get(cityId);
     if (vis === 'frontier' || vis === 'locked_sea') {
       modals.openConquestModal(city);
     } else if (vis === 'owned') {
       scene.flyToCity(cityId);
       openShowcaseById(cityId);
+    }
+  };
+
+  const handleVsConquestComplete = (outcome: VsConquestOutcome) => {
+    syncAll();
+    if (outcome.winner === 'player' || outcome.wasAiCapital) {
+      soundEngine.playMasterFanfare();
+    } else {
+      soundEngine.playConquer();
+    }
+    const tr = getCityTrait(outcome.city.id);
+    modals.showToast(
+      outcome.wasAiOwned
+        ? `⚔️ ${tr.emoji} ${outcome.city.name} 탈환 대성공!`
+        : `${tr.emoji} ${outcome.city.name} 내 땅이 되었어요!`,
+      `${tr.nickname}${outcome.bonusGold > 0 ? ` · 보너스 💰+${outcome.bonusGold} ⭐+${outcome.bonusStars}` : ''}`,
+      outcome.wasAiOwned ? 'gold' : 'success'
+    );
+
+    if (outcome.winner) {
+      window.setTimeout(() => modals.openVsResultModal(), 450);
     }
   };
 
@@ -107,8 +191,39 @@ async function bootstrap(): Promise<void> {
       soundEngine.playClick();
       soundEngine.setMode(mode);
       syncAll();
+      if (mode === 'vs' && !vsEngine.getState()) {
+        modals.openVsSetupModal(true);
+      }
     },
     onNextTurn: () => {
+      if (appMode === 'vs') {
+        const res = vsEngine.nextTurn();
+        if (!res) return;
+        soundEngine.playNextTurn();
+        syncAll();
+
+        const gen = vsEngine.getGeneral();
+        const expandedNames = res.aiExpandedCities.map((c) => c.shortName).join(' · ');
+        modals.showToast(
+          `▶️ ${vsEngine.getState()?.turn ?? 1}턴 · ⚡+${res.playerYields.epPerTurn} 💰+${res.playerYields.goldPerTurn}`,
+          expandedNames
+            ? `${gen.emoji} ${gen.name}이(가) ${expandedNames}으로 영토를 넓혔어요!`
+            : `${gen.emoji} ${gen.name}이(가) 다음 진격을 준비하고 있어요!`,
+          'info'
+        );
+
+        if (res.winner) {
+          window.setTimeout(() => modals.openVsResultModal(), 450);
+        } else if (res.pendingChallenge) {
+          const ch = res.pendingChallenge;
+          scene.flyToCity(ch.targetCity.id, 34);
+          window.setTimeout(() => {
+            modals.openVsDefenseModal(ch, () => syncAll());
+          }, 380);
+        }
+        return;
+      }
+
       const y = engine.nextTurn();
       soundEngine.playNextTurn();
       syncAll();
@@ -118,11 +233,20 @@ async function bootstrap(): Promise<void> {
         'info'
       );
     },
-    onOpenTech: () => modals.openTechModal(),
+    onOpenTech: () => modals.openTechModal(appMode === 'vs'),
     onOpenPokedex: () => modals.openPokedexModal(),
     onOpenStartMenu: () => {
       soundEngine.playModalOpen();
       modals.openStartModal(true);
+    },
+    onOpenVsMenu: () => {
+      soundEngine.playModalOpen();
+      modals.openVsSetupModal(true);
+    },
+    onGoAiCapital: () => {
+      soundEngine.playClick();
+      const aiCapId = vsEngine?.getState()?.aiCapitalId;
+      if (aiCapId) scene.flyToCity(aiCapId, 34);
     },
     onOpenHelp: () => modals.openHelpModal(),
     onRequestConquerCity: (cityId) => handleCityAction(cityId),
@@ -141,7 +265,10 @@ async function bootstrap(): Promise<void> {
     },
     onGoCapital: () => {
       soundEngine.playClick();
-      const capId = engine?.getState()?.capitalId;
+      const capId =
+        appMode === 'vs'
+          ? vsEngine?.getState()?.playerCapitalId
+          : engine?.getState()?.capitalId;
       if (capId) scene.flyToCity(capId, 32);
       else scene.resetCamera();
     },
@@ -175,8 +302,13 @@ async function bootstrap(): Promise<void> {
     },
     resolveCity: (cityId) => scene.getCity(cityId),
     resolveCityTerrainSummary: (cityId) => scene.getCityTerrainSummary(cityId),
-    resolveCityVisibility: (cityId) =>
-      cityId && engine ? engine.getCityVisibilityMap().get(cityId) ?? 'fogged' : 'owned',
+    resolveCityVisibility: (cityId) => {
+      if (!cityId || !engine) return 'owned';
+      if (appMode === 'vs' && vsEngine) {
+        return vsEngine.getCityVisibilityMap().get(cityId) ?? 'fogged';
+      }
+      return engine.getCityVisibilityMap().get(cityId) ?? 'fogged';
+    },
   });
 
   let lastSelectedOwnedCityId: string | null = null;
@@ -186,14 +318,29 @@ async function bootstrap(): Promise<void> {
       hud.setHoveredTile(tile);
       if (tile?.c) soundEngine.playHover();
     },
-    onSelectTile: (tile) => {
+    onSelectTile: (tile, isProgrammatic) => {
       hud.setSelectedTile(tile);
-      if (!tile?.c || !engine) {
-        lastSelectedOwnedCityId = null;
+      if (isProgrammatic || !tile?.c || !engine) {
+        lastSelectedOwnedCityId = tile?.c ?? null;
         return;
       }
 
-      if (appMode === 'game' && engine.getState()) {
+      if (appMode === 'vs' && vsEngine.getState()) {
+        const vis = vsEngine.getCityVisibilityMap().get(tile.c);
+        const city = engine.cityMap.get(tile.c);
+        if (vis === 'ai_frontier' && city) {
+          lastSelectedOwnedCityId = null;
+          modals.openVsDuelModal(city);
+        } else if ((vis === 'frontier' || vis === 'locked_sea') && city) {
+          lastSelectedOwnedCityId = null;
+          modals.openVsNeutralConquestModal(city);
+        } else if (vis === 'owned') {
+          if (tile.cc === 1 || lastSelectedOwnedCityId === tile.c) {
+            openShowcaseById(tile.c);
+          }
+          lastSelectedOwnedCityId = tile.c;
+        }
+      } else if (appMode === 'game' && engine.getState()) {
         const vis = engine.getCityVisibilityMap().get(tile.c);
         if (vis === 'frontier' || vis === 'locked_sea') {
           lastSelectedOwnedCityId = null;
@@ -233,15 +380,24 @@ async function bootstrap(): Promise<void> {
     hud.setData(payload.meta, payload.cities);
 
     engine = new GameEngine(payload);
-    modals = new GameModals(engine, {
+    vsEngine = new VsEngine(engine);
+    modals = new GameModals(engine, vsEngine, {
       onStartOrResume: (capitalId) => {
         appMode = 'game';
         hud.setAppMode('game');
         syncAll();
         scene.flyToCity(capitalId, 34);
       },
+      onVsStartOrResume: (playerCapitalId) => {
+        appMode = 'vs';
+        hud.setAppMode('vs');
+        soundEngine.setMode('vs');
+        syncAll();
+        scene.flyToCity(playerCapitalId, 38);
+      },
       onGameStateChanged: () => syncAll(),
       onConquestComplete: (outcome) => handleConquestComplete(outcome),
+      onVsConquestComplete: (outcome) => handleVsConquestComplete(outcome),
       onFlyToCity: (cityId) => scene.flyToCity(cityId, 32),
       resolveCityTerrainSummary: (cityId) => scene.getCityTerrainSummary(cityId),
     });

@@ -3,19 +3,28 @@ import { FALLBACK_MEDIA_URL, getCityMedia, getPrimaryCityPhoto } from '../data/c
 import { getCityTrait } from '../data/cityTraits';
 import { ConquestOutcome, GameEngine } from '../game/gameState';
 import { generateCityQuiz } from '../game/quizEngine';
-import { exportSaveAsJson, parseImportedSave } from '../game/saveManager';
+import { exportSaveAsJson, parseImportedSave, VsDifficulty } from '../game/saveManager';
 import {
   EMPIRE_COLOR_PRESETS,
   RECOMMENDED_STARTERS,
   TECH_TREE,
   TechId,
 } from '../game/seaRoutes';
+import {
+  AI_GENERALS,
+  AiChallengeEvent,
+  VS_TARGET_PRESETS,
+  VsConquestOutcome,
+  VsEngine,
+} from '../game/vsEngine';
 import { CityMeta, TerrainType } from '../types';
 
 export interface ModalCallbacks {
   onStartOrResume: (capitalId: string) => void;
+  onVsStartOrResume: (playerCapitalId: string) => void;
   onGameStateChanged: () => void;
   onConquestComplete: (outcome: ConquestOutcome) => void;
+  onVsConquestComplete: (outcome: VsConquestOutcome) => void;
   onFlyToCity: (cityId: string) => void;
   resolveCityTerrainSummary: (cityId: string) => Record<TerrainType, number>;
 }
@@ -24,23 +33,29 @@ export class GameModals {
   private overlay: HTMLDivElement;
   private toastContainer: HTMLDivElement;
   private engine: GameEngine;
+  private vsEngine: VsEngine;
   private callbacks: ModalCallbacks;
   private activeKeyHandler: ((e: KeyboardEvent) => void) | null = null;
 
-  constructor(engine: GameEngine, callbacks: ModalCallbacks) {
+  constructor(engine: GameEngine, vsEngine: VsEngine, callbacks: ModalCallbacks) {
     this.engine = engine;
+    this.vsEngine = vsEngine;
     this.callbacks = callbacks;
 
     this.overlay = document.createElement('div');
     this.overlay.id = 'game-modal-overlay';
     this.overlay.className = 'modal-overlay hidden';
     this.overlay.addEventListener('click', (e) => {
-      if (e.target === this.overlay && this.engine.getState()) {
+      if (e.target === this.overlay && (this.engine.getState() || this.vsEngine.getState())) {
         this.close();
       }
     });
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !this.overlay.classList.contains('hidden') && this.engine.getState()) {
+      if (
+        e.key === 'Escape' &&
+        !this.overlay.classList.contains('hidden') &&
+        (this.engine.getState() || this.vsEngine.getState())
+      ) {
         this.close();
       }
     });
@@ -109,6 +124,11 @@ export class GameModals {
             <div class="help-step-num">3️⃣</div>
             <div class="help-step-title">다음 턴 · 기술 · 지리 도감!</div>
             <p>개척력이 부족하면 <strong>▶️ 다음 턴</strong>을 눌러 에너지를 모아요. 황금으로 <strong>⛵ 배·⛰️ 터널</strong> 기술을 배우면 제주도와 울릉도·독도까지 갈 수 있어요!</p>
+          </div>
+          <div class="help-step-card help-step-card--vs">
+            <div class="help-step-num">⚔️</div>
+            <div class="help-step-title">[AI와 대결] 땅따먹기!</div>
+            <p>반대편에서 출발한 <strong>🐢 거북이 · 🐯 호랑이 · 🦅 독수리 장군</strong>과 먼저 목표 도시를 차지해요! 국경이 닿으면 <strong>지리 결투 퀴즈</strong>로 적 땅을 뺏거나, <strong>🏴 적 수도 2연속 퀴즈</strong>로 단번에 역전 승리할 수 있어요!</p>
           </div>
         </div>
 
@@ -555,20 +575,21 @@ export class GameModals {
     window.addEventListener('keydown', this.activeKeyHandler);
   }
 
-  public openTechModal(): void {
+  public openTechModal(isVs = false): void {
     this.clearKeyHandler();
-    const state = this.engine.getState();
+    const state = isVs ? this.vsEngine.getState() : this.engine.getState();
     if (!state) return;
     soundEngine.setDucked(true);
     soundEngine.playModalOpen();
 
     const renderBody = () => {
-      const st = this.engine.getState()!;
+      const st = isVs ? this.vsEngine.getState()! : this.engine.getState()!;
+      const hasTech = (tid: TechId) => (isVs ? this.vsEngine.hasTech(tid) : this.engine.hasTech(tid));
       return `
         <div class="modal-card modal-card--wide">
           <div class="modal-header">
             <div>
-              <div class="modal-kicker">🔬 지리 · 교통 발명품 연구소</div>
+              <div class="modal-kicker">🔬 지리 · 교통 발명품 연구소 ${isVs ? '(AI 대결)' : ''}</div>
               <h2 class="modal-title">내가 모은 황금: 💰 ${st.gold}</h2>
             </div>
             <button class="modal-close" type="button" aria-label="닫기">✕</button>
@@ -576,8 +597,8 @@ export class GameModals {
 
           <div class="tech-grid">
             ${TECH_TREE.map((tech) => {
-              const unlocked = this.engine.hasTech(tech.id);
-              const reqMet = !tech.requires || this.engine.hasTech(tech.requires);
+              const unlocked = hasTech(tech.id);
+              const reqMet = !tech.requires || hasTech(tech.requires);
               const canBuy = !unlocked && reqMet && st.gold >= tech.costGold;
               const reqDef = tech.requires
                 ? TECH_TREE.find((t) => t.id === tech.requires)
@@ -620,7 +641,8 @@ export class GameModals {
       this.overlay.querySelectorAll('[data-tech]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const tid = (btn as HTMLElement).dataset.tech as TechId;
-          if (this.engine.unlockTech(tid)) {
+          const ok = isVs ? this.vsEngine.unlockTech(tid) : this.engine.unlockTech(tid);
+          if (ok) {
             const def = TECH_TREE.find((t) => t.id === tid);
             soundEngine.playTechUnlock();
             this.callbacks.onGameStateChanged();
@@ -986,5 +1008,806 @@ export class GameModals {
       }
     };
     window.addEventListener('keydown', this.activeKeyHandler);
+  }
+
+  /**
+   * VS Mode Setup Modal: choose AI General, target city count, starting capital & color.
+   */
+  public openVsSetupModal(allowClose = true): void {
+    this.clearKeyHandler();
+    soundEngine.setDucked(true);
+    soundEngine.playModalOpen();
+
+    const saved = this.vsEngine.getState();
+    let selectedDifficulty: VsDifficulty = saved?.difficulty ?? 'tiger';
+    let selectedTarget: number = saved?.targetCities ?? 30;
+    let selectedColor = saved?.empireColorId ?? 'blue';
+    let selectedCapital = saved?.playerCapitalId ?? '서울특별시_서울특별시';
+
+    const starterButtonsHtml = RECOMMENDED_STARTERS.map((cid) => {
+      const c = this.engine.cityMap.get(cid);
+      if (!c) return '';
+      const tr = getCityTrait(cid);
+      return `<button type="button" class="starter-chip ${cid === selectedCapital ? 'active' : ''}" data-cap="${cid}">
+        <span>${tr.emoji}</span> ${c.shortName}
+      </button>`;
+    }).join('');
+
+    const allCityOptions = [...this.engine.cities]
+      .sort((a, b) => a.province.localeCompare(b.province, 'ko') || a.name.localeCompare(b.name, 'ko'))
+      .map(
+        (c) =>
+          `<option value="${c.id}" ${c.id === selectedCapital ? 'selected' : ''}>${c.province} ${c.name}</option>`
+      )
+      .join('');
+
+    const updateOppositePreview = () => {
+      const oppId = this.vsEngine.pickOppositeAiCapital(selectedCapital);
+      const oppCity = this.engine.cityMap.get(oppId);
+      const gen = AI_GENERALS[selectedDifficulty];
+      const el = this.overlay.querySelector('#vs-opp-preview');
+      if (el && oppCity) {
+        const pCity = this.engine.cityMap.get(selectedCapital);
+        el.innerHTML = `📍 내 수도 <strong>${pCity?.shortName ?? ''}</strong> 출발 ⚔️ 반대편 <strong>${oppCity.province} ${oppCity.name}</strong>에서 ${gen.emoji} <strong>${gen.name}</strong> 동시 출발!`;
+      }
+    };
+
+    this.overlay.innerHTML = `
+      <div class="modal-card modal-card--wide">
+        <div class="modal-header">
+          <div>
+            <div class="modal-kicker">⚔️ 한반도 땅따먹기 라이벌전</div>
+            <h2 class="modal-title">AI 장군과 지리 대결 준비!</h2>
+          </div>
+          ${allowClose ? '<button class="modal-close" type="button" aria-label="닫기">✕</button>' : ''}
+        </div>
+
+        ${
+          saved && !saved.winner
+            ? `
+          <div class="resume-banner resume-banner--vs">
+            <div>
+              <div class="resume-title">⚔️ 진행 중인 AI 대결이 있어요! (${AI_GENERALS[saved.difficulty].emoji} ${AI_GENERALS[saved.difficulty].name})</div>
+              <div class="resume-meta">${saved.turn}턴 · 내 땅 <strong>${saved.playerCityIds.length}</strong>곳 vs AI <strong>${saved.aiCityIds.length}</strong>곳 (목표 ${saved.targetCities}곳)</div>
+            </div>
+            <button id="btn-resume-vs" class="game-btn game-btn--vs" type="button">▶ 대결 이어하기</button>
+          </div>
+        `
+            : ''
+        }
+
+        <div class="start-form">
+          <label class="form-label">
+            1. 대결할 AI 장군을 골라 주세요
+            <div class="vs-general-grid">
+              ${(['turtle', 'tiger', 'eagle'] as VsDifficulty[])
+                .map((diff) => {
+                  const g = AI_GENERALS[diff];
+                  return `
+                    <button type="button" class="vs-general-card ${diff === selectedDifficulty ? 'active' : ''}" data-diff="${diff}">
+                      <div class="vs-general-top">
+                        <span class="vs-general-emoji">${g.emoji}</span>
+                        <div>
+                          <div class="vs-general-name">${g.name}</div>
+                          <div class="vs-general-badge">${g.badge}</div>
+                        </div>
+                      </div>
+                      <p class="vs-general-desc">${g.desc}</p>
+                    </button>
+                  `;
+                })
+                .join('')}
+            </div>
+          </label>
+
+          <label class="form-label">
+            2. 승리 목표를 골라 주세요 (🏴 적 수도를 함락해도 단번에 승리!)
+            <div class="vs-target-grid">
+              ${VS_TARGET_PRESETS.map(
+                (t) => `
+                  <button type="button" class="vs-target-btn ${t.count === selectedTarget ? 'active' : ''}" data-target="${t.count}">
+                    <span class="vs-target-title">${t.emoji} ${t.label}</span>
+                    <span class="vs-target-sub">${t.sub}</span>
+                  </button>
+                `
+              ).join('')}
+            </div>
+          </label>
+
+          <label class="form-label">
+            3. 내 문명 깃발 색깔
+            <div class="color-swatch-row">
+              ${EMPIRE_COLOR_PRESETS.map(
+                (p) => `
+                  <button type="button" class="color-chip ${p.id === selectedColor ? 'active' : ''}" data-color="${p.id}">
+                    <span class="color-dot" style="background:${p.fill};border-color:${p.border}"></span>
+                    ${p.name}
+                  </button>
+                `
+              ).join('')}
+            </div>
+          </label>
+
+          <label class="form-label">
+            4. 내 시작 거점(수도) 고르기
+            <div class="starter-grid">${starterButtonsHtml}</div>
+            <select id="vs-capital-select" class="form-select">${allCityOptions}</select>
+          </label>
+
+          <div id="vs-opp-preview" class="vs-opp-preview"></div>
+        </div>
+
+        <div class="modal-footer">
+          <button id="btn-start-new-vs" class="game-btn game-btn--vs" type="button">
+            ⚔️ 새 AI 대결 시작하기!
+          </button>
+        </div>
+      </div>
+    `;
+
+    this.overlay.classList.remove('hidden');
+    updateOppositePreview();
+
+    this.overlay.querySelector('.modal-close')?.addEventListener('click', () => this.close());
+
+    this.overlay.querySelector('#btn-resume-vs')?.addEventListener('click', () => {
+      if (saved) {
+        soundEngine.playBattleHorn();
+        this.close();
+        this.callbacks.onVsStartOrResume(saved.playerCapitalId);
+      }
+    });
+
+    this.overlay.querySelectorAll('[data-diff]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        soundEngine.playClick();
+        selectedDifficulty = (btn as HTMLElement).dataset.diff as VsDifficulty;
+        this.overlay.querySelectorAll('[data-diff]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        updateOppositePreview();
+      });
+    });
+
+    this.overlay.querySelectorAll('[data-target]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        soundEngine.playClick();
+        selectedTarget = Number((btn as HTMLElement).dataset.target);
+        this.overlay.querySelectorAll('[data-target]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+      });
+    });
+
+    this.overlay.querySelectorAll('[data-color]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        soundEngine.playClick();
+        selectedColor = (btn as HTMLElement).dataset.color || 'blue';
+        this.overlay.querySelectorAll('[data-color]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+      });
+    });
+
+    const selectEl = this.overlay.querySelector('#vs-capital-select') as HTMLSelectElement;
+    this.overlay.querySelectorAll('[data-cap]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        soundEngine.playClick();
+        selectedCapital = (btn as HTMLElement).dataset.cap || selectedCapital;
+        selectEl.value = selectedCapital;
+        this.overlay.querySelectorAll('[data-cap]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        updateOppositePreview();
+      });
+    });
+
+    selectEl.addEventListener('change', () => {
+      selectedCapital = selectEl.value;
+      this.overlay.querySelectorAll('[data-cap]').forEach((b) => {
+        b.classList.toggle('active', (b as HTMLElement).dataset.cap === selectedCapital);
+      });
+      updateOppositePreview();
+    });
+
+    this.overlay.querySelector('#btn-start-new-vs')?.addEventListener('click', () => {
+      const playerName = this.engine.getState()?.playerName || '지리 탐험가';
+      const st = this.vsEngine.startNewMatch({
+        playerName,
+        empireColorId: selectedColor,
+        playerCapitalId: selectedCapital,
+        difficulty: selectedDifficulty,
+        targetCities: selectedTarget,
+      });
+      soundEngine.playBattleHorn();
+      this.close();
+      this.callbacks.onVsStartOrResume(st.playerCapitalId);
+      const gen = AI_GENERALS[st.difficulty];
+      const aiCap = this.engine.cityMap.get(st.aiCapitalId);
+      this.showToast(
+        `⚔️ ${gen.emoji} ${gen.name}과(와) 대결 시작!`,
+        `반대편 ${aiCap?.shortName ?? ''}에서 AI가 출발했어요! 먼저 ${st.targetCities}곳을 차지하세요!`,
+        'gold'
+      );
+    });
+  }
+
+  /**
+   * Neutral city conquest modal in VS Mode (same gentle quiz discount system).
+   */
+  public openVsNeutralConquestModal(city: CityMeta): void {
+    this.clearKeyHandler();
+    const state = this.vsEngine.getState();
+    if (!state || state.winner) return;
+
+    soundEngine.setDucked(true);
+    soundEngine.playModalOpen();
+
+    const cost = this.vsEngine.getConquestCost(city.id);
+    const trait = getCityTrait(city.id);
+
+    if (cost.lockedByTech) {
+      const tech = TECH_TREE.find((t) => t.id === cost.lockedByTech);
+      this.overlay.innerHTML = `
+        <div class="modal-card">
+          <div class="modal-header">
+            <div>
+              <div class="modal-kicker">⛵ 바다 건너 섬 지역</div>
+              <h2 class="modal-title">${city.province} ${city.name}</h2>
+            </div>
+            <button class="modal-close" type="button" aria-label="닫기">✕</button>
+          </div>
+          <p class="modal-lead">
+            <strong>${city.name}</strong>에 가려면 먼저 <strong>${tech?.emoji} ${tech?.name}</strong> 기술을 배워야 해요!
+          </p>
+          <div class="modal-footer">
+            <button id="btn-go-vs-tech" class="game-btn game-btn--gold" type="button">🔬 기술 연구소 열기</button>
+            <button class="civ-btn modal-close-btn" type="button">닫기</button>
+          </div>
+        </div>
+      `;
+      this.overlay.classList.remove('hidden');
+      this.overlay.querySelector('.modal-close')?.addEventListener('click', () => this.close());
+      this.overlay.querySelector('.modal-close-btn')?.addEventListener('click', () => this.close());
+      this.overlay.querySelector('#btn-go-vs-tech')?.addEventListener('click', () => {
+        this.openTechModal(true);
+      });
+      return;
+    }
+
+    const quiz = generateCityQuiz(city, this.engine.cities);
+    let usedHint = false;
+    let answered = false;
+
+    this.overlay.innerHTML = `
+      <div class="modal-card modal-card--quiz">
+        <div class="modal-header">
+          <div>
+            <div class="modal-kicker">🧭 중립 도시 빠르게 선점하기 · 내 개척력 ⚡ ${state.ep}</div>
+            <h2 class="modal-title">${city.province} ${city.name}</h2>
+          </div>
+          <button class="modal-close" type="button" aria-label="닫기">✕</button>
+        </div>
+
+        <div class="cost-compare-bar">
+          <div class="cost-pill cost-pill--quiz">
+            <span>🎓 퀴즈 맞히면</span>
+            <strong>⚡ ${cost.quizEp}</strong>
+            <small>+💰15 ⭐+3</small>
+          </div>
+          <div class="cost-pill">
+            <span>🚩 그냥 개척</span>
+            <strong>⚡ ${cost.baseEp}</strong>
+            <small>보너스 없음</small>
+          </div>
+        </div>
+
+        <div class="quiz-box">
+          <div class="quiz-prompt">${quiz.prompt}</div>
+          <div id="vs-hint-box" class="hint-card hidden">
+            <div class="hint-card-title">📖 지리 이야기 힌트</div>
+            <p>${trait.story}</p>
+          </div>
+          <div class="quiz-options">
+            ${quiz.options
+              .map(
+                (opt, idx) => `
+                  <button type="button" class="quiz-option" data-idx="${idx}">
+                    <span class="quiz-option-num">${idx + 1}</span>
+                    <div>
+                      <div class="quiz-option-label">${opt.label}</div>
+                      <div class="quiz-option-sub">${opt.sublabel}</div>
+                    </div>
+                  </button>
+                `
+              )
+              .join('')}
+          </div>
+          <div id="vs-quiz-feedback" class="quiz-feedback hidden"></div>
+        </div>
+
+        <div class="modal-footer modal-footer--split">
+          <button id="btn-vs-hint" class="civ-btn" type="button">💡 지리 힌트 보기</button>
+          <button id="btn-vs-normal" class="game-btn" type="button" ${state.ep < cost.baseEp ? 'disabled' : ''}>
+            🚩 그냥 개척 (⚡${cost.baseEp})
+          </button>
+        </div>
+      </div>
+    `;
+
+    this.overlay.classList.remove('hidden');
+    this.overlay.querySelector('.modal-close')?.addEventListener('click', () => this.close());
+
+    this.overlay.querySelector('#btn-vs-hint')?.addEventListener('click', () => {
+      usedHint = true;
+      soundEngine.playHint();
+      this.overlay.querySelector('#vs-hint-box')?.classList.remove('hidden');
+      const btn = this.overlay.querySelector('#btn-vs-hint') as HTMLButtonElement | null;
+      if (btn) btn.disabled = true;
+    });
+
+    this.overlay.querySelector('#btn-vs-normal')?.addEventListener('click', () => {
+      const outcome = this.vsEngine.conquerNeutralCity(city.id, 'normal');
+      if (outcome) {
+        this.close();
+        this.callbacks.onVsConquestComplete(outcome);
+      }
+    });
+
+    const pickOption = (idx: number) => {
+      if (answered) return;
+      const opt = quiz.options[idx];
+      if (!opt) return;
+      answered = true;
+      const fb = this.overlay.querySelector('#vs-quiz-feedback') as HTMLElement;
+      this.overlay.querySelectorAll('.quiz-option').forEach((b, i) => {
+        (b as HTMLButtonElement).disabled = true;
+        if (quiz.options[i].isCorrect) b.classList.add('correct');
+        else if (i === idx) b.classList.add('wrong');
+      });
+
+      if (opt.isCorrect) {
+        soundEngine.playQuizCorrect();
+        const canAfford = this.vsEngine.getState()!.ep >= cost.quizEp;
+        fb.classList.remove('hidden');
+        fb.classList.add('quiz-feedback--ok');
+        fb.innerHTML = `
+          <div class="quiz-fb-title">🎉 정답이에요! ${quiz.explanation}</div>
+          <div class="quiz-fb-actions">
+            ${
+              canAfford
+                ? `<button id="btn-vs-claim" class="game-btn game-btn--gold" type="button">🚩 ⚡${cost.quizEp}으로 내 땅 만들기!</button>`
+                : `<span class="quiz-ep-warn">개척력이 조금 부족해요(필요 ⚡${cost.quizEp}). [다음 턴]을 눌러 에너지를 모아 보세요!</span>`
+            }
+          </div>
+        `;
+        fb.querySelector('#btn-vs-claim')?.addEventListener('click', () => {
+          const outcome = this.vsEngine.conquerNeutralCity(
+            city.id,
+            usedHint ? 'quiz_with_hint' : 'quiz_no_hint'
+          );
+          if (outcome) {
+            this.close();
+            this.callbacks.onVsConquestComplete(outcome);
+          }
+        });
+      } else {
+        soundEngine.playQuizWrong();
+        fb.classList.remove('hidden');
+        fb.classList.add('quiz-feedback--err');
+        fb.innerHTML = `
+          <div class="quiz-fb-title">😊 아쉽지만 좋은 공부였어요! ${quiz.explanation}</div>
+          <div class="quiz-fb-actions">
+            <button id="btn-vs-retry" class="civ-btn" type="button">🔄 다시 도전</button>
+          </div>
+        `;
+        fb.querySelector('#btn-vs-retry')?.addEventListener('click', () => {
+          this.openVsNeutralConquestModal(city);
+        });
+      }
+    };
+
+    this.overlay.querySelectorAll('.quiz-option').forEach((btn) => {
+      btn.addEventListener('click', () => pickOption(Number((btn as HTMLElement).dataset.idx)));
+    });
+
+    this.activeKeyHandler = (e: KeyboardEvent) => {
+      if (answered) return;
+      if (e.key === '1' || e.key === '2' || e.key === '3') pickOption(Number(e.key) - 1);
+    };
+    window.addEventListener('keydown', this.activeKeyHandler);
+  }
+
+  /**
+   * Border Geography Duel Modal:
+   * - Regular AI city: 1 Geography Quiz to capture directly from the AI.
+   * - AI Capital: 2-stage Boss Geography Duel for an instant dramatic Capital Capture Victory!
+   */
+  public openVsDuelModal(city: CityMeta): void {
+    this.clearKeyHandler();
+    const state = this.vsEngine.getState();
+    if (!state || state.winner) return;
+
+    soundEngine.setDucked(true);
+    soundEngine.playBattleHorn();
+
+    const gen = this.vsEngine.getGeneral();
+    const cost = this.vsEngine.getConquestCost(city.id);
+    const isAiCapital = city.id === state.aiCapitalId;
+    const totalStages = isAiCapital ? 2 : 1;
+    let stage = 1;
+
+    const renderStage = () => {
+      this.clearKeyHandler();
+      const curState = this.vsEngine.getState()!;
+      const canAfford = curState.ep >= cost.quizEp;
+
+      // Stage 1 asks about the target city; Stage 2 (Boss Capital) asks about a random AI city or the capital again
+      const quizCity =
+        stage === 2 && curState.aiCityIds.length > 1
+          ? this.engine.cityMap.get(
+              curState.aiCityIds.find((id) => id !== city.id) || city.id
+            ) || city
+          : city;
+      const quiz = generateCityQuiz(quizCity, this.engine.cities);
+      let answered = false;
+
+      this.overlay.innerHTML = `
+        <div class="modal-card modal-card--quiz modal-card--duel">
+          <div class="modal-header">
+            <div>
+              <div class="modal-kicker">
+                ${isAiCapital ? `🏴 적 수도 최종 결전 (${stage}/${totalStages} 라운드!)` : `⚔️ 국경 지리 결투 vs ${gen.emoji} ${gen.name}`}
+              </div>
+              <h2 class="modal-title">${city.province} ${city.name} 빼앗기!</h2>
+            </div>
+            <button class="modal-close" type="button" aria-label="닫기">✕</button>
+          </div>
+
+          <div class="duel-banner ${isAiCapital ? 'duel-banner--boss' : ''}">
+            ${
+              isAiCapital
+                ? `👑 <strong>역전 찬스!</strong> 2문제를 연속으로 맞히면 <strong>${gen.name}의 수도</strong>를 함락하고 단번에 대승리해요!`
+                : `⚔️ 지리 퀴즈를 맞히면 <strong>⚡ 개척력 ${cost.quizEp}</strong>으로 ${gen.emoji} ${gen.name}의 땅을 바로 빼앗아요!`
+            }
+          </div>
+
+          ${
+            !canAfford
+              ? `
+            <div class="quiz-feedback quiz-feedback--err">
+              <div class="quiz-fb-title">⚡ 개척력이 부족해요! (현재 ⚡${curState.ep} / 필요 ⚡${cost.quizEp})</div>
+              <p>먼저 [▶️ 다음 턴]을 눌러 개척력을 모은 뒤 다시 결투를 신청해 보세요!</p>
+            </div>
+            <div class="modal-footer">
+              <button class="civ-btn modal-close-btn" type="button">돌아가기</button>
+            </div>
+          `
+              : `
+            <div class="quiz-box">
+              <div class="quiz-prompt">${quiz.prompt}</div>
+              <div class="quiz-options">
+                ${quiz.options
+                  .map(
+                    (opt, idx) => `
+                      <button type="button" class="quiz-option" data-idx="${idx}">
+                        <span class="quiz-option-num">${idx + 1}</span>
+                        <div>
+                          <div class="quiz-option-label">${opt.label}</div>
+                          <div class="quiz-option-sub">${opt.sublabel}</div>
+                        </div>
+                      </button>
+                    `
+                  )
+                  .join('')}
+              </div>
+              <div id="duel-feedback" class="quiz-feedback hidden"></div>
+            </div>
+          `
+          }
+        </div>
+      `;
+
+      this.overlay.classList.remove('hidden');
+      this.overlay.querySelector('.modal-close')?.addEventListener('click', () => this.close());
+      this.overlay.querySelector('.modal-close-btn')?.addEventListener('click', () => this.close());
+
+      if (!canAfford) return;
+
+      const pickOption = (idx: number) => {
+        if (answered) return;
+        const opt = quiz.options[idx];
+        if (!opt) return;
+        answered = true;
+
+        const fb = this.overlay.querySelector('#duel-feedback') as HTMLElement;
+        this.overlay.querySelectorAll('.quiz-option').forEach((b, i) => {
+          (b as HTMLButtonElement).disabled = true;
+          if (quiz.options[i].isCorrect) b.classList.add('correct');
+          else if (i === idx) b.classList.add('wrong');
+        });
+
+        if (opt.isCorrect) {
+          soundEngine.playQuizCorrect();
+          if (stage < totalStages) {
+            fb.classList.remove('hidden');
+            fb.classList.add('quiz-feedback--ok');
+            fb.innerHTML = `
+              <div class="quiz-fb-title">🔥 1라운드 돌파! ${quiz.explanation}</div>
+              <div class="quiz-fb-actions">
+                <button id="btn-next-boss-stage" class="game-btn game-btn--vs" type="button">⚔️ 마지막 2라운드 도전!</button>
+              </div>
+            `;
+            fb.querySelector('#btn-next-boss-stage')?.addEventListener('click', () => {
+              stage = 2;
+              renderStage();
+            });
+          } else {
+            const outcome = this.vsEngine.resolvePlayerDuel(city.id, true);
+            fb.classList.remove('hidden');
+            fb.classList.add('quiz-feedback--ok');
+            fb.innerHTML = `
+              <div class="quiz-fb-title">🎉 결투 대승리! ${quiz.explanation}</div>
+              <div class="quiz-fb-actions">
+                <button id="btn-finish-duel" class="game-btn game-btn--gold" type="button">
+                  ${isAiCapital ? '👑 적 수도 함락! 승리 확인하기' : '🚩 내 땅으로 편입하기!'}
+                </button>
+              </div>
+            `;
+            fb.querySelector('#btn-finish-duel')?.addEventListener('click', () => {
+              this.close();
+              if (outcome) this.callbacks.onVsConquestComplete(outcome);
+            });
+          }
+        } else {
+          soundEngine.playQuizWrong();
+          this.vsEngine.resolvePlayerDuel(city.id, false);
+          this.callbacks.onGameStateChanged();
+          fb.classList.remove('hidden');
+          fb.classList.add('quiz-feedback--err');
+          fb.innerHTML = `
+            <div class="quiz-fb-title">🛡️ ${gen.emoji} ${gen.name}이(가) 방어에 성공했어요! (정찰비 ⚡-5)</div>
+            <p style="margin:6px 0 0;font-size:13px;">${quiz.explanation}</p>
+            <div class="quiz-fb-actions">
+              <button id="btn-duel-close" class="civ-btn" type="button">다음 기회에 다시 도전!</button>
+            </div>
+          `;
+          fb.querySelector('#btn-duel-close')?.addEventListener('click', () => this.close());
+        }
+      };
+
+      this.overlay.querySelectorAll('.quiz-option').forEach((btn) => {
+        btn.addEventListener('click', () => pickOption(Number((btn as HTMLElement).dataset.idx)));
+      });
+
+      this.activeKeyHandler = (e: KeyboardEvent) => {
+        if (answered) return;
+        if (e.key === '1' || e.key === '2' || e.key === '3') pickOption(Number(e.key) - 1);
+      };
+      window.addEventListener('keydown', this.activeKeyHandler);
+    };
+
+    renderStage();
+  }
+
+  /**
+   * Fair Player Defense Quiz Modal when AI challenges a player border city on AI's turn.
+   */
+  public openVsDefenseModal(challenge: AiChallengeEvent, onFinished: () => void): void {
+    this.clearKeyHandler();
+    soundEngine.setDucked(true);
+    soundEngine.playBattleHorn();
+
+    const { targetCity, general } = challenge;
+    const quiz = generateCityQuiz(targetCity, this.engine.cities);
+    let answered = false;
+
+    this.overlay.innerHTML = `
+      <div class="modal-card modal-card--quiz modal-card--defense">
+        <div class="modal-header">
+          <div>
+            <div class="modal-kicker">🛡️ 우리 도시 방어 퀴즈 찬스!</div>
+            <h2 class="modal-title">${general.emoji} ${general.name}의 도전! — ${targetCity.name}</h2>
+          </div>
+        </div>
+
+        <div class="duel-banner duel-banner--defense">
+          🛡️ <strong>${general.name}</strong>이(가) 우리 땅 <strong>${targetCity.name}</strong>에 도전장을 보냈어요!
+          지리 퀴즈 1문제를 맞히면 완벽하게 지켜내고 <strong>💰+15 · ⭐+2</strong> 보너스까지 받아요!
+        </div>
+
+        <div class="quiz-box">
+          <div class="quiz-prompt">${quiz.prompt}</div>
+          <div class="quiz-options">
+            ${quiz.options
+              .map(
+                (opt, idx) => `
+                  <button type="button" class="quiz-option" data-idx="${idx}">
+                    <span class="quiz-option-num">${idx + 1}</span>
+                    <div>
+                      <div class="quiz-option-label">${opt.label}</div>
+                      <div class="quiz-option-sub">${opt.sublabel}</div>
+                    </div>
+                  </button>
+                `
+              )
+              .join('')}
+          </div>
+          <div id="defense-feedback" class="quiz-feedback hidden"></div>
+        </div>
+
+        <div class="modal-footer">
+          <button id="btn-defense-yield" class="civ-btn" type="button">🏳️ 이번엔 양보하기</button>
+        </div>
+      </div>
+    `;
+
+    this.overlay.classList.remove('hidden');
+
+    const conclude = (defended: boolean) => {
+      const res = this.vsEngine.resolveDefenseQuiz(targetCity.id, defended);
+      this.callbacks.onGameStateChanged();
+      if (defended) {
+        soundEngine.playDefenseWin();
+        this.showToast(
+          `🛡️ ${targetCity.name} 완벽 방어 성공!`,
+          `보너스 💰+${res.bonusGold} ⭐+${res.bonusStars}을 받았어요!`,
+          'success'
+        );
+      } else {
+        this.showToast(
+          `🚩 ${targetCity.name}을(를) 내어주었어요`,
+          `곧바로 반격 지리 결투로 되찾아 올 수 있어요!`,
+          'info'
+        );
+      }
+      this.close();
+      onFinished();
+      if (res.winner) {
+        this.openVsResultModal();
+      }
+    };
+
+    this.overlay.querySelector('#btn-defense-yield')?.addEventListener('click', () => {
+      if (!answered) {
+        answered = true;
+        conclude(false);
+      }
+    });
+
+    const pickOption = (idx: number) => {
+      if (answered) return;
+      const opt = quiz.options[idx];
+      if (!opt) return;
+      answered = true;
+
+      const fb = this.overlay.querySelector('#defense-feedback') as HTMLElement;
+      this.overlay.querySelectorAll('.quiz-option').forEach((b, i) => {
+        (b as HTMLButtonElement).disabled = true;
+        if (quiz.options[i].isCorrect) b.classList.add('correct');
+        else if (i === idx) b.classList.add('wrong');
+      });
+
+      if (opt.isCorrect) {
+        soundEngine.playDefenseWin();
+        fb.classList.remove('hidden');
+        fb.classList.add('quiz-feedback--ok');
+        fb.innerHTML = `
+          <div class="quiz-fb-title">🛡️ 방어 대성공! ${quiz.explanation}</div>
+          <div class="quiz-fb-actions">
+            <button id="btn-def-ok" class="game-btn game-btn--gold" type="button">🎉 계속 탐험하기!</button>
+          </div>
+        `;
+        fb.querySelector('#btn-def-ok')?.addEventListener('click', () => conclude(true));
+      } else {
+        soundEngine.playQuizWrong();
+        fb.classList.remove('hidden');
+        fb.classList.add('quiz-feedback--err');
+        fb.innerHTML = `
+          <div class="quiz-fb-title">😮 아쉬워요! ${quiz.explanation}</div>
+          <div class="quiz-fb-actions">
+            <button id="btn-def-fail" class="civ-btn" type="button">확인 (반격 준비하기)</button>
+          </div>
+        `;
+        fb.querySelector('#btn-def-fail')?.addEventListener('click', () => conclude(false));
+      }
+    };
+
+    this.overlay.querySelectorAll('.quiz-option').forEach((btn) => {
+      btn.addEventListener('click', () => pickOption(Number((btn as HTMLElement).dataset.idx)));
+    });
+
+    this.activeKeyHandler = (e: KeyboardEvent) => {
+      if (answered) return;
+      if (e.key === '1' || e.key === '2' || e.key === '3') pickOption(Number(e.key) - 1);
+    };
+    window.addEventListener('keydown', this.activeKeyHandler);
+  }
+
+  /**
+   * Celebratory Victory / Encouraging Rematch Modal when a VS match concludes.
+   */
+  public openVsResultModal(): void {
+    this.clearKeyHandler();
+    const state = this.vsEngine.getState();
+    if (!state || !state.winner) return;
+
+    soundEngine.setDucked(true);
+    if (state.winner === 'player') soundEngine.playMasterFanfare();
+    else soundEngine.playModalOpen();
+
+    const gen = this.vsEngine.getGeneral();
+    const isWin = state.winner === 'player';
+    const acc =
+      state.quizTotalCount > 0
+        ? Math.round((state.quizCorrectCount / state.quizTotalCount) * 100)
+        : 100;
+
+    const reasonText =
+      state.winReason === 'capital_capture'
+        ? isWin
+          ? `🏴 ${gen.emoji} ${gen.name}의 수도를 함락하고 극적인 역전 대승리를 거두었어요!`
+          : `${gen.emoji} ${gen.name}에게 수도를 내어주었어요. 다시 도전해 설욕해 봐요!`
+        : isWin
+          ? `🚩 목표인 ${state.targetCities}개 시·군을 ${gen.name}보다 먼저 차지했어요!`
+          : `${gen.emoji} ${gen.name}이(가) 먼저 ${state.targetCities}곳을 차지했어요. 다음 판엔 꼭 이길 수 있어요!`;
+
+    this.overlay.innerHTML = `
+      <div class="modal-card modal-card--wide">
+        <div class="modal-header">
+          <div>
+            <div class="modal-kicker">${isWin ? '🏆 한반도 지리 대결 승리!' : '🔥 아쉬운 승부!'}</div>
+            <h2 class="modal-title">${isWin ? `축하해요! ${gen.emoji} ${gen.name}을(를) 이겼어요!` : `${gen.emoji} ${gen.name}과(와) 멋진 승부였어요!`}</h2>
+          </div>
+          <button class="modal-close" type="button" aria-label="닫기">✕</button>
+        </div>
+
+        <p class="modal-lead">${reasonText}</p>
+
+        <div class="vs-result-stats">
+          <div class="vs-stat-card">
+            <div class="vs-stat-val">🚩 ${state.playerCityIds.length} vs ${state.aiCityIds.length}</div>
+            <div class="vs-stat-lbl">최종 영토 (목표 ${state.targetCities}곳)</div>
+          </div>
+          <div class="vs-stat-card">
+            <div class="vs-stat-val">🗓️ ${state.turn}턴</div>
+            <div class="vs-stat-lbl">총 진행 턴</div>
+          </div>
+          <div class="vs-stat-card">
+            <div class="vs-stat-val">🎓 ${acc}%</div>
+            <div class="vs-stat-lbl">지리 퀴즈 정답률</div>
+          </div>
+          <div class="vs-stat-card">
+            <div class="vs-stat-val">⚔️ ${state.duelsWon}승 · 🛡️ ${state.defensesWon}방어</div>
+            <div class="vs-stat-lbl">국경 결투 전적</div>
+          </div>
+        </div>
+
+        <div class="modal-footer modal-footer--split">
+          <button id="btn-vs-rematch" class="game-btn game-btn--vs" type="button">🔄 같은 장군과 재대결</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="btn-vs-change" class="game-btn game-btn--gold" type="button">🦅 다른 장군 도전</button>
+            <button class="civ-btn modal-close-btn" type="button">🗺️ 지도 감상하기</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.overlay.classList.remove('hidden');
+    this.overlay.querySelector('.modal-close')?.addEventListener('click', () => this.close());
+    this.overlay.querySelector('.modal-close-btn')?.addEventListener('click', () => this.close());
+
+    this.overlay.querySelector('#btn-vs-rematch')?.addEventListener('click', () => {
+      const next = this.vsEngine.startNewMatch({
+        playerName: state.playerName,
+        empireColorId: state.empireColorId,
+        playerCapitalId: state.playerCapitalId,
+        difficulty: state.difficulty,
+        targetCities: state.targetCities,
+      });
+      soundEngine.playBattleHorn();
+      this.close();
+      this.callbacks.onVsStartOrResume(next.playerCapitalId);
+    });
+
+    this.overlay.querySelector('#btn-vs-change')?.addEventListener('click', () => {
+      this.openVsSetupModal(true);
+    });
   }
 }

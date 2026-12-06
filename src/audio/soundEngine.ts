@@ -70,7 +70,7 @@ export class SoundEngine {
   private settings: AudioSettings;
   private isUnlocked = false;
   private isDucked = false;
-  private mode: 'game' | 'atlas' = 'game';
+  private mode: 'game' | 'vs' | 'atlas' = 'game';
 
   private seqTimer: number | null = null;
   private nextNoteTime = 0;
@@ -142,7 +142,7 @@ export class SoundEngine {
     return this.getSettings();
   }
 
-  public setMode(mode: 'game' | 'atlas'): void {
+  public setMode(mode: 'game' | 'vs' | 'atlas'): void {
     this.mode = mode;
   }
 
@@ -538,6 +538,21 @@ export class SoundEngine {
     const chord = [349.23, 523.25, 659.25, 880.0, 1046.5];
     chord.forEach((f, idx) => {
       this.playSfxTone(f, idx * 0.08, 0.5, 0.15, idx % 2 === 0 ? 'triangle' : 'sine');
+    });
+  }
+
+  public playBattleHorn(): void {
+    // Crisp Korean drum + brassy duel horn for border clashes
+    this.playSfxTone(146.83, 0, 0.24, 0.22, 'sine', 73.42);
+    this.playSfxTone(293.66, 0.04, 0.26, 0.16, 'sawtooth', 329.63);
+    this.playSfxTone(440.0, 0.14, 0.36, 0.16, 'triangle');
+  }
+
+  public playDefenseWin(): void {
+    // Bright shield chime for defending a player city
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((f, idx) => {
+      this.playSfxTone(f, idx * 0.055, 0.28, 0.15, 'sine');
     });
   }
 

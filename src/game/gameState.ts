@@ -17,7 +17,13 @@ import {
   TechId,
 } from './seaRoutes';
 
-export type CityVisibility = 'owned' | 'frontier' | 'locked_sea' | 'fogged';
+export type CityVisibility =
+  | 'owned'
+  | 'frontier'
+  | 'locked_sea'
+  | 'fogged'
+  | 'ai_owned'
+  | 'ai_frontier';
 
 export interface ConquestCostInfo {
   baseEp: number;
@@ -500,6 +506,10 @@ export class GameEngine {
       newlyMasteredProvince,
       isNationalVictory,
     };
+  }
+
+  public recordSharedDiscovery(cityId: string, solvedQuiz: boolean): void {
+    this.recordDiscovery(cityId, solvedQuiz, null);
   }
 
   private recordDiscovery(
