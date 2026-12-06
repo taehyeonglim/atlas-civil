@@ -1347,12 +1347,13 @@ export class HexMapScene {
     const maxTier = camDist > 76 ? 1 : camDist > 42 ? 2 : 3;
     const activeCityId = this.hoveredTile?.c ?? this.selectedTile?.c ?? null;
     const isGame = this.gameVisual?.appMode === 'game' || this.gameVisual?.appMode === 'vs';
-    const cssTopbarBottom = parseFloat(
-      getComputedStyle(document.documentElement).getPropertyValue('--topbar-bottom')
+    const cssTopStack = parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue('--hud-top-stack') ||
+        getComputedStyle(document.documentElement).getPropertyValue('--topbar-bottom')
     );
     const topSafeY =
-      Number.isFinite(cssTopbarBottom) && cssTopbarBottom > 40
-        ? cssTopbarBottom + (width < 960 ? 52 : 12)
+      Number.isFinite(cssTopStack) && cssTopStack > 40
+        ? cssTopStack + (width < 960 ? 52 : 12)
         : width < 960
           ? 210
           : 84;

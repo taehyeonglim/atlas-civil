@@ -40,6 +40,7 @@ export class GameModals {
   private callbacks: ModalCallbacks;
   private activeKeyHandler: ((e: KeyboardEvent) => void) | null = null;
   private activeStatsUnsub: (() => void) | null = null;
+  private canDismissOverlay = true;
 
   constructor(engine: GameEngine, vsEngine: VsEngine, callbacks: ModalCallbacks) {
     this.engine = engine;
@@ -50,7 +51,7 @@ export class GameModals {
     this.overlay.id = 'game-modal-overlay';
     this.overlay.className = 'modal-overlay hidden';
     this.overlay.addEventListener('click', (e) => {
-      if (e.target === this.overlay && (this.engine.getState() || this.vsEngine.getState())) {
+      if (e.target === this.overlay && this.canDismissOverlay) {
         this.close();
       }
     });
@@ -58,7 +59,7 @@ export class GameModals {
       if (
         e.key === 'Escape' &&
         !this.overlay.classList.contains('hidden') &&
-        (this.engine.getState() || this.vsEngine.getState())
+        this.canDismissOverlay
       ) {
         this.close();
       }
@@ -104,6 +105,7 @@ export class GameModals {
 
   public close(): void {
     this.clearKeyHandler();
+    this.canDismissOverlay = true;
     soundEngine.setDucked(false);
     this.overlay.classList.add('hidden');
     this.overlay.innerHTML = '';
@@ -270,6 +272,7 @@ export class GameModals {
     `;
 
     this.overlay.classList.remove('hidden');
+    this.canDismissOverlay = Boolean(allowDismiss && saved);
     this.bindCommunityBadge('community-badge-start');
 
     this.overlay.querySelector('.modal-close')?.addEventListener('click', () => this.close());
@@ -1360,7 +1363,9 @@ export class GameModals {
         </div>
 
         <div class="modal-footer modal-footer--split">
-          <button id="btn-vs-hint" class="civ-btn" type="button">💡 지리 힌트 보기</button>
+          <button id="btn-vs-hint" class="civ-btn" type="button" ${hardMode && state.gold < 8 ? 'disabled' : ''}>
+            ${hardMode ? '💡 지리 힌트 보기 (💰8)' : '💡 지리 힌트 보기'}
+          </button>
           <button id="btn-vs-normal" class="game-btn" type="button" ${state.ep < cost.baseEp ? 'disabled' : ''}>
             🚩 그냥 개척 (⚡${cost.baseEp})
           </button>
@@ -1372,8 +1377,10 @@ export class GameModals {
     this.overlay.querySelector('.modal-close')?.addEventListener('click', () => this.close());
 
     this.overlay.querySelector('#btn-vs-hint')?.addEventListener('click', () => {
+      if (!this.vsEngine.spendHintGold(8)) return;
       usedHint = true;
       soundEngine.playHint();
+      this.callbacks.onGameStateChanged();
       this.overlay.querySelector('#vs-hint-box')?.classList.remove('hidden');
       const btn = this.overlay.querySelector('#btn-vs-hint') as HTMLButtonElement | null;
       if (btn) btn.disabled = true;
@@ -1599,7 +1606,12 @@ export class GameModals {
               renderStage();
             });
           } else {
-            const outcome = this.vsEngine.resolvePlayerDuel(city.id, true);
+            const outcome = this.vsEngine.resolvePlayerDuel(
+              city.id,
+              true,
+              totalStages,
+              totalStages
+            );
             fb.classList.remove('hidden');
             fb.classList.add('quiz-feedback--ok');
             fb.innerHTML = `
@@ -1617,7 +1629,7 @@ export class GameModals {
           }
         } else {
           soundEngine.playQuizWrong();
-          this.vsEngine.resolvePlayerDuel(city.id, false);
+          this.vsEngine.resolvePlayerDuel(city.id, false, stage - 1, stage);
           this.callbacks.onGameStateChanged();
           fb.classList.remove('hidden');
           fb.classList.add('quiz-feedback--err');
@@ -1703,6 +1715,7 @@ export class GameModals {
     `;
 
     this.overlay.classList.remove('hidden');
+    this.canDismissOverlay = false; // Prevent Esc / backdrop click from bypassing AI attack!
 
     const conclude = (defended: boolean) => {
       const res = this.vsEngine.resolveDefenseQuiz(targetCity.id, defended);

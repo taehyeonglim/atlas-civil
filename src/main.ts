@@ -105,6 +105,7 @@ async function bootstrap(): Promise<void> {
         return;
       }
       const vis = vsEngine.getCityVisibilityMap().get(cityId);
+      const isTreasure = vsEngine.getState()?.treasureCityIds?.includes(cityId) ?? false;
       if (vis === 'ai_frontier') {
         modals.openVsDuelModal(city);
       } else if (vis === 'frontier' || vis === 'locked_sea') {
@@ -119,6 +120,13 @@ async function bootstrap(): Promise<void> {
           `${gen.emoji} ${city.shortName}은(는) ${gen.name}의 땅이에요`,
           `내 영토를 옆까지 넓히면 ⚔️ 지리 결투로 빼앗을 수 있어요!`,
           'info'
+        );
+      } else if (isTreasure) {
+        scene.flyToCity(cityId, 36);
+        modals.showToast(
+          `🎁 ${city.shortName} 보물 유적 발견!`,
+          `내 영토를 옆 도시까지 연결하면 AI보다 먼저 점령해 보물을 얻을 수 있어요!`,
+          'gold'
         );
       }
       return;
@@ -216,6 +224,8 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  let turnLock = false;
+
   hud = new CivHud(hudRoot, {
     onAppModeChange: (mode) => {
       appMode = mode;
@@ -227,6 +237,7 @@ async function bootstrap(): Promise<void> {
       }
     },
     onNextTurn: () => {
+      if (turnLock) return;
       if (appMode === 'vs') {
         const res = vsEngine.nextTurn();
         if (!res) return;
@@ -257,12 +268,20 @@ async function bootstrap(): Promise<void> {
         }
 
         if (res.winner) {
-          window.setTimeout(() => modals.openVsResultModal(), 450);
+          turnLock = true;
+          window.setTimeout(() => {
+            turnLock = false;
+            if (appMode === 'vs') modals.openVsResultModal();
+          }, 420);
         } else if (res.pendingChallenge) {
           const ch = res.pendingChallenge;
+          turnLock = true;
           scene.flyToCity(ch.targetCity.id, 34);
           window.setTimeout(() => {
-            modals.openVsDefenseModal(ch, () => syncAll());
+            turnLock = false;
+            if (appMode === 'vs' && vsEngine.getState() && !vsEngine.getState()?.winner) {
+              modals.openVsDefenseModal(ch, () => syncAll());
+            }
           }, 380);
         }
         return;
@@ -356,6 +375,8 @@ async function bootstrap(): Promise<void> {
       }
       return engine.getCityVisibilityMap().get(cityId) ?? 'fogged';
     },
+    isTreasureCity: (cityId) =>
+      Boolean(cityId && vsEngine?.getState()?.treasureCityIds?.includes(cityId)),
   });
 
   let lastSelectedOwnedCityId: string | null = null;

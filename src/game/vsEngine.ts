@@ -63,11 +63,11 @@ export const AI_GENERALS: Record<VsDifficulty, AiGeneralProfile> = {
     emoji: '🐯',
     name: '호랑이 장군',
     badge: '보통 · 4지선다 라이벌',
-    desc: '매 턴 2~4곳씩 빠르게 확장하고 성벽 방어와 국경 압박을 펼쳐요!',
-    aiBaseEpPerTurn: 24,
-    aiEpPerCity: 3.8,
+    desc: '매 턴 2~3곳씩 성실히 확장하고 성벽 방어와 국경 압박을 펼쳐요!',
+    aiBaseEpPerTurn: 20,
+    aiEpPerCity: 3.1,
     maxExpansionsPerTurn: 3,
-    attackChance: 0.48,
+    attackChance: 0.45,
     fortifyChance: 0.25,
     duelCostDiscount: 1.05,
     startingBonusCities: 0,
@@ -81,10 +81,10 @@ export const AI_GENERALS: Record<VsDifficulty, AiGeneralProfile> = {
     name: '독수리 장군',
     badge: '어려움 · 4지선다 맹공',
     desc: '보물 거점과 요충지를 무섭게 선점하며 성벽과 급습으로 몰아붙여요!',
-    aiBaseEpPerTurn: 32,
-    aiEpPerCity: 4.8,
-    maxExpansionsPerTurn: 4,
-    attackChance: 0.68,
+    aiBaseEpPerTurn: 25,
+    aiEpPerCity: 3.7,
+    maxExpansionsPerTurn: 3,
+    attackChance: 0.65,
     fortifyChance: 0.42,
     duelCostDiscount: 1.15,
     startingBonusCities: 1,
@@ -97,12 +97,12 @@ export const AI_GENERALS: Record<VsDifficulty, AiGeneralProfile> = {
     emoji: '🐉',
     name: '청룡 대장군',
     badge: '전설 · 4지선다 지리 신',
-    desc: '2개 도시로 선제 출발! 폭풍 확장·철벽 수비·수도 3연속 보스전까지 최강 난이도!',
-    aiBaseEpPerTurn: 42,
-    aiEpPerCity: 5.8,
-    maxExpansionsPerTurn: 5,
-    attackChance: 0.82,
-    fortifyChance: 0.58,
+    desc: '2개 도시 선제 출발! 빠른 확장·철벽 수비·수도 3연속 보스전까지 최강 난이도!',
+    aiBaseEpPerTurn: 30,
+    aiEpPerCity: 4.3,
+    maxExpansionsPerTurn: 4,
+    attackChance: 0.8,
+    fortifyChance: 0.55,
     duelCostDiscount: 1.25,
     startingBonusCities: 1,
     hardQuiz: true,
@@ -510,6 +510,16 @@ export class VsEngine {
     return 1;
   }
 
+  public spendHintGold(cost = 8): boolean {
+    if (!this.state) return false;
+    if (!this.isHardQuizMode()) return true;
+    if (this.state.gold < cost) return false;
+    this.state.gold -= cost;
+    this.state.updatedAt = new Date().toISOString();
+    this.persist();
+    return true;
+  }
+
   public applyNeutralQuizWrongPenalty(): number {
     if (!this.state || !this.isHardQuizMode()) return 0;
     this.ensureV2Fields();
@@ -596,7 +606,9 @@ export class VsEngine {
     if (tacticId === 'fortify_city') {
       const candidates = this.getFortifiablePlayerCities();
       const chosenId =
-        targetCityId && this.state.playerCityIds.includes(targetCityId)
+        targetCityId &&
+        this.state.playerCityIds.includes(targetCityId) &&
+        (this.state.fortifiedCities?.[targetCityId] ?? 0) <= 0
           ? targetCityId
           : candidates[0]?.id;
       if (!chosenId) {
@@ -824,7 +836,7 @@ export class VsEngine {
       const cap = this.base.cityMap.get(this.state.aiCapitalId);
       return {
         emoji: '🏴',
-        text: `역전 찬스! ${gen.emoji} ${gen.name}의 수도(${cap?.shortName ?? '적 수도'})에 닿았어요! 2연속 퀴즈로 단번에 승리하세요!`,
+        text: `역전 찬스! ${gen.emoji} ${gen.name}의 수도(${cap?.shortName ?? '적 수도'})에 닿았어요! ${gen.capitalBossStages}연속 퀴즈로 단번에 승리하세요!`,
         actionLabel: '적 수도 결전 ⚔️',
         actionType: 'fly_city',
         targetCityId: this.state.aiCapitalId,
@@ -1022,7 +1034,12 @@ export class VsEngine {
   /**
    * Border Geography Duel against an adjacent AI city (or 2-stage Boss Duel on AI Capital)
    */
-  public resolvePlayerDuel(cityId: string, playerWon: boolean): VsConquestOutcome | null {
+  public resolvePlayerDuel(
+    cityId: string,
+    playerWon: boolean,
+    stagesCorrect = 0,
+    stagesAttempted = 1
+  ): VsConquestOutcome | null {
     if (!this.state || this.state.winner) return null;
     this.ensureV2Fields();
     if (!this.state.aiCityIds.includes(cityId)) return null;
@@ -1032,9 +1049,10 @@ export class VsEngine {
     const cost = this.getConquestCost(cityId);
     const isAiCapital = cityId === this.state.aiCapitalId;
 
-    this.state.quizTotalCount += isAiCapital ? 2 : 1;
+    this.state.quizTotalCount += Math.max(1, stagesAttempted);
 
     if (!playerWon) {
+      this.state.quizCorrectCount += Math.max(0, stagesCorrect);
       // Gentle skirmish penalty on failed duel + reset combo streak
       const penalty = Math.min(this.state.ep, 5);
       this.state.ep -= penalty;
@@ -1044,14 +1062,15 @@ export class VsEngine {
       return null;
     }
 
-    const epSpent = Math.min(this.state.ep, cost.quizEp);
+    if (this.state.ep < cost.quizEp) return null;
+    const epSpent = cost.quizEp;
     this.state.ep -= epSpent;
     this.state.aiCityIds = this.state.aiCityIds.filter((id) => id !== cityId);
     if (this.state.aiFortifiedCities?.[cityId]) {
       delete this.state.aiFortifiedCities[cityId];
     }
     this.state.playerCityIds.push(cityId);
-    this.state.quizCorrectCount += isAiCapital ? 2 : 1;
+    this.state.quizCorrectCount += Math.max(1, stagesCorrect);
     this.state.duelsWon += 1;
 
     const bonusGold = isAiCapital ? 40 : 10;
@@ -1209,6 +1228,15 @@ export class VsEngine {
         this.state.treasureCityIds = (this.state.treasureCityIds || []).filter((id) => id !== pickId);
         this.state.aiEp += 18;
         aiClaimedTreasure = pickCity;
+      }
+
+      // Two-way Province Mastery race: if AI completes a multi-city province first, AI claims it!
+      if (!this.state.claimedProvinces!.includes(pickCity.province)) {
+        const provCities = this.base.provincesMap.get(pickCity.province) || [];
+        if (provCities.length >= 2 && provCities.every((id) => aiSet.has(id))) {
+          this.state.claimedProvinces!.push(pickCity.province);
+          this.state.aiEp += 20;
+        }
       }
 
       this.checkTargetWinner();

@@ -3200,3 +3200,37 @@ button,
   background: linear-gradient(155deg, rgba(186, 114, 16, 0.52), rgba(28, 40, 68, 0.94));
   box-shadow: 0 4px 18px rgba(255, 198, 72, 0.36);
 }
+
+
+/* Mobile Landscape (short height <= 520px) Layout Safeguard */
+@media (max-height: 520px) {
+  .civ-topbar {
+    top: 4px;
+    left: 6px;
+    right: 6px;
+    padding: 5px 8px;
+    gap: 4px;
+  }
+
+  .civ-inspector {
+    left: auto;
+    right: 8px;
+    bottom: 6px;
+    width: min(300px, 46vw);
+    max-height: 36dvh;
+    padding: 8px 10px;
+  }
+
+  .inspector-photo-preview {
+    height: 56px;
+  }
+
+  .modal-overlay {
+    padding: 6px;
+  }
+
+  .modal-card {
+    max-height: calc(100dvh - 12px);
+    padding: 10px 14px;
+  }
+}

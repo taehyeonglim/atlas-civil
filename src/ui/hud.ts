@@ -43,6 +43,7 @@ export interface HudCallbacks {
   resolveCity: (cityId: string | undefined) => CityMeta | null;
   resolveCityTerrainSummary: (cityId: string) => Record<TerrainType, number>;
   resolveCityVisibility: (cityId: string | undefined) => CityVisibility;
+  isTreasureCity?: (cityId: string | undefined) => boolean;
 }
 
 function getSeaName(tile: HexTile): string {
@@ -743,12 +744,20 @@ export class CivHud {
     const vis = this.callbacks.resolveCityVisibility(tile.c);
 
     if ((this.appMode === 'game' || this.appMode === 'vs') && city && vis === 'fogged') {
-      this.tileCardEl.innerHTML = `
-        <div class="inspector-empty">
-          <div class="civ-panel-heading">🌫️ 아직 안 가본 비밀 지역</div>
-          <p>구름 안개 속에 숨겨진 땅이에요! 가까운 이웃 도시부터 하나씩 정복하면 안개가 걷히며 새로운 도시가 나타나요.</p>
-        </div>
-      `;
+      const isTreasure = this.appMode === 'vs' && Boolean(this.callbacks.isTreasureCity?.(city.id));
+      this.tileCardEl.innerHTML = isTreasure
+        ? `
+          <div class="inspector-empty">
+            <div class="civ-panel-heading">🎁 ${city.province} ${city.name} · 보물 유적!</div>
+            <p>이 도시에 고대 보물 상자가 숨겨져 있어요! AI 장군보다 먼저 내 영토를 옆까지 넓혀 퀴즈로 점령하면 큰 보너스를 받아요!</p>
+          </div>
+        `
+        : `
+          <div class="inspector-empty">
+            <div class="civ-panel-heading">🌫️ 아직 안 가본 비밀 지역</div>
+            <p>구름 안개 속에 숨겨진 땅이에요! 가까운 이웃 도시부터 하나씩 정복하면 안개가 걷히며 새로운 도시가 나타나요.</p>
+          </div>
+        `;
       return;
     }
 
