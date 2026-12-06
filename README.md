@@ -10,7 +10,7 @@
 
 ![우리 땅 문명 탐험대 플레이 트레일러](docs/trailer.gif)
 
-> 🎥 **[고화질 MP4 트레일러 영상 파일 보기 / 다운로드 (`docs/trailer.mp4`, 1280×720)](docs/trailer.mp4)**
+> 🎥 **[고화질 MP4 트레일러 영상 보기 (`docs/trailer.mp4`)](docs/trailer.mp4)** · 📢 **[신규 '도시 사진관' 업데이트 홍보 영상 (BGM 포함, `docs/promo-city-showcase.mp4`)](docs/promo-city-showcase.mp4)**
 >
 > *수록 장면: ① 시작 수도 선택 → ② 3D 서울 줌인 & 전장의 안개 → ③ 이웃 도시 지리 퀴즈 & 50% 반값 정복 → ④ 다음 턴 수확 & 167종 지리 도감 → ⑤ 전체 지도 & 영토 색칠 파노라마*
 
@@ -81,6 +81,7 @@
 atlas-civil/
 ├── .github/workflows/deploy.yml      # GitHub Pages 자동 빌드·배포 워크플로우
 ├── docs/
+│   ├── promo-city-showcase.mp4       # '도시 사진관' 업데이트 홍보 영상 (1280×720, BGM 포함)
 │   ├── trailer.mp4                   # 1280×720 H.264 플레이 트레일러 영상
 │   └── trailer.gif                   # README 인라인 자동재생 미리보기
 ├── public/data/korea-hex-map.json    # 전처리된 남한 4,849타일 & 167개 시·군 정적 데이터
