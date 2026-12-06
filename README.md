@@ -10,7 +10,7 @@
 
 ![우리 땅 문명 탐험대 플레이 트레일러](docs/trailer.gif)
 
-> 🎥 **[고화질 MP4 트레일러 (`docs/trailer.mp4`)](docs/trailer.mp4)** · ⚔️ **[신규 'AI와 대결' 모드 홍보 영상 (BGM 포함, `docs/promo-vs-mode.mp4`)](docs/promo-vs-mode.mp4)** · 🖼️ **['도시 사진관' 홍보 영상 (`docs/promo-city-showcase.mp4`)](docs/promo-city-showcase.mp4)**
+> 🎥 **[고화질 MP4 트레일러 (`docs/trailer.mp4`)](docs/trailer.mp4)** · ⚡ **[v2.0 AI와 대결 전략 업데이트 홍보 영상 (`docs/promo-vs-v2.mp4`)](docs/promo-vs-v2.mp4)** · ⚔️ **['AI와 대결' 모드 소개 영상 (`docs/promo-vs-mode.mp4`)](docs/promo-vs-mode.mp4)** · 🖼️ **['도시 사진관' 홍보 영상 (`docs/promo-city-showcase.mp4`)](docs/promo-city-showcase.mp4)**
 >
 > *수록 장면: ① 시작 수도 선택 → ② 3D 서울 줌인 & 전장의 안개 → ③ 이웃 도시 지리 퀴즈 & 50% 반값 정복 → ④ 다음 턴 수확 & 167종 지리 도감 → ⑤ 전체 지도 & 영토 색칠 파노라마*
 
